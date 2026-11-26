@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coding-framework"
+version = "0.1.0"
+description = "Project manager sessions for Codex and Antigravity"
+requires-python = ">=3.11"
+
+[project.scripts]
+cfw = "coding_framework.cli:main"
+
+[tool.setuptools]
+packages = ["coding_framework", "coding_framework.adapters", "coding_framework.roles", "coding_framework.workflow"]
+
+[tool.setuptools.package-dir]
+"" = "src"
+"coding_framework.roles" = "roles"
+"coding_framework.workflow" = "workflow"
+
+[tool.setuptools.package-data]
+"coding_framework.roles" = ["*.md"]
+"coding_framework.workflow" = ["*.md"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

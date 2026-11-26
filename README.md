@@ -1,87 +1,36 @@
-# codex-ration
+# coding-framework
 
-Personal global Codex guidance, maintained as modular Markdown and installed as
-`~/.codex/AGENTS.md`.
+Run one project manager in a Herdr pane or ordinary terminal. The manager uses
+the selected harness's native agents for Plan, Interface, Implementation and Test.
+You talk to the manager; it assigns only the roles the objective needs.
 
-This repo intentionally does not manage `~/.codex/config.toml`. Codex config can
-contain machine-local project trust paths and other local state, so this project
-only manages global guidance and the Herdr configuration below.
+## Start
 
-The installer also installs Matt Pocock's `grill-me` and companion `grilling`
-skills globally for Codex, plus [Herdr](https://herdr.dev/docs/install/) when it
-is missing. Linux skill installation uses the pinned `thirdparties/skills`
-submodule and works before Codex or `uv` is installed. The Windows installer
-currently requires `uv` and Codex's built-in skill installer. Herdr installation requires internet access and `curl` on Linux/macOS
-or Windows PowerShell on Windows.
+On Linux, install Git, Python 3.11+ and an authenticated Codex or Antigravity
+CLI. From this checkout, install just the launcher with `uv tool install .`
+or use `scripts/cfw` directly. The Watchtower host installer also links `cfw`.
 
-## Layout
-
-- `src/` - source modules for the global guidance file.
-- `dotfile/AGENTS.md` - generated file installed into Codex.
-- `dotfile/herdr/config.toml` - Herdr config with Nord theme and tmux-style keys.
-- `scripts/build-agents.ps1` - Windows/PowerShell build script.
-- `scripts/build-agents.sh` - Bash build script.
-- `scripts/install.ps1` - Windows/PowerShell symlink installer.
-- `scripts/install.sh` - Bash symlink installer.
-
-## Edit
-
-Edit the Markdown modules in `src/`. Files are concatenated in lexical
-order, so numeric prefixes define the installed order.
-
-## Build
-
-PowerShell:
-
-```powershell
-.\scripts\build-agents.ps1
+```sh
+cd path/to/project
+cfw init --harness codex     # or agy; once per project
+cfw --objective "Fix the failing parser test"
+cfw status                  # inspect the checkpoint from another pane
 ```
 
-Bash:
+Run `cfw` again to open a new manager session using the saved checkpoint.
+Herdr manages panes and projects; it is optional. No global or project
+`AGENTS.md` is generated, replaced or required.
 
-```bash
-./scripts/build-agents.sh
-```
+## How it works
 
-## Install
+The project stores its harness in `.coding/project.toml` and the manager's
+handoff in `.coding/checkpoint.md`. The launcher prevents two managed sessions
+in one repository, including linked worktrees. Ordinary harness sessions are
+unaffected. Roles are assignments, not four permanently running processes.
 
-PowerShell:
+The shared [roles](roles/) and [workflow](docs/workflow.md) define the approval,
+audit and commit rules. Those are instructions to agents, not a Git or filesystem
+sandbox. Native harness permissions still apply. Without native delegation the
+manager must disclose the limitation rather than simulate an independent audit.
 
-```powershell
-.\scripts\install.ps1
-```
-
-Bash:
-
-```bash
-git submodule update --init --recursive
-./scripts/install.sh
-```
-
-For hosts such as VPSs that need only Codex guidance and skills, use
-`./scripts/install.sh --without-herdr`. This leaves Herdr binaries, configuration,
-and shell startup files unmanaged; it does not uninstall an existing Herdr.
-
-The installer creates `~/.codex` if needed, backs up an existing non-matching
-`~/.codex/AGENTS.md`, symlinks it to `dotfile/AGENTS.md` in this repo, and
-installs the `grill-me` and `grilling` skills for Codex, and installs Herdr using
-its official installer if it is missing. Existing Herdr installations are kept.
-
-It symlinks `dotfile/herdr/config.toml` to Herdr's
-[config location](https://herdr.dev/docs/configuration/):
-
-- Linux/macOS: `~/.config/herdr/config.toml`.
-- Windows: `%APPDATA%\herdr\config.toml`.
-
-Existing configs or links to other targets are backed up beside the destination
-before replacement; correct symlinks are left alone. Edit the repo's config to
-update the linked file. On Windows, enable Developer Mode or use an elevated
-shell to create symlinks. The config disables onboarding and automatic theme switching,
-uses Nord and Herdr toast delivery, hides agent labels on pane borders, and sets
-`Ctrl-b` as the prefix with tmux-style tab, split, navigation, zoom, and detach keys.
-
-On Linux/macOS, Herdr defaults to `~/.local/bin` (override with
-`HERDR_INSTALL_DIR`). The Bash installer backs up and adds the install directory
-to `.profile` and `.bashrc`, so login shells and noninteractive SSH commands can
-find Herdr. Existing profile contents are preserved; repeated installs do not
-duplicate the PATH entry. Other shells may need their usual PATH configuration.
+Run `uv run pytest` to exercise the CLI against disposable repositories.

@@ -5,6 +5,11 @@
 
 # Local validation scratch space.
 .tmp/
+.coding/
 
-# Generated install target.
-dotfile/AGENTS.md
+__pycache__/
+.pytest_cache/
+.venv/
+*.egg-info/
+build/
+dist/

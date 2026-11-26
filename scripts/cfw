@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -eu
+root=$(dirname "$(dirname "$(realpath "$0")")")
+PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m coding_framework.cli "$@"

@@ -1,0 +1,1 @@
+Test independently verifies behavior and audits the entire objective diff for unintended or unnecessary edits. Request repair and retest if evidence is insufficient. Have another specialist review any change Test authors.
