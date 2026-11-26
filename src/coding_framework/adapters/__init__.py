@@ -1,3 +1,3 @@
 from . import agy, codex
 
-COMMANDS = {"codex": codex.command, "agy": agy.command}
+HARNESSES = {"codex": codex, "agy": agy}

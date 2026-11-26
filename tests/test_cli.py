@@ -1,66 +1,472 @@
 import fcntl
+import json
 import os
+import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
 
 
-CLI = Path(__file__).resolve().parents[1] / "scripts/cfw"
+FRAMEWORK_ROOT = Path(__file__).resolve().parents[1]
+CLI = FRAMEWORK_ROOT / "scripts/cfw"
+REQUIRED_TOOLS = ("bash", "dirname", "realpath", "python3", "git", "sh")
+SESSION_IDS = {
+    "codex": "11111111-1111-4111-8111-111111111111",
+    "agy": "22222222-2222-4222-8222-222222222222",
+}
+SECOND_PROJECT_ID = "33333333-3333-4333-8333-333333333333"
 
 
 def invoke(directory, *args, **env):
-    return subprocess.run([CLI, *args], cwd=directory, env={**os.environ, **env},
-                          capture_output=True, text=True, timeout=10)
+    return subprocess.run(
+        [CLI, *args],
+        cwd=directory,
+        env={**os.environ, **env},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+
+def make_path(bin_dir: Path, **fakes: str) -> str:
+    bin_dir.mkdir(exist_ok=True)
+    for tool in REQUIRED_TOOLS:
+        target = shutil.which(tool)
+        assert target is not None, f"missing required tool: {tool}"
+        link = bin_dir / tool
+        if not link.exists():
+            link.symlink_to(target)
+    for name, content in fakes.items():
+        script = bin_dir / name
+        script.write_text(content)
+        script.chmod(0o755)
+    return str(bin_dir)
+
+
+def fake_harness(log: Path, message="", status=0) -> str:
+    return f'''#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+harness = Path(sys.argv[0]).name
+args = sys.argv[1:]
+with Path({str(log)!r}).open("a") as stream:
+    stream.write(json.dumps([harness, str(Path.cwd()), args]) + "\\n")
+bootstrap = args[:1] == ["exec"] if harness == "codex" else "--print" in args
+if bootstrap:
+    failure = os.environ.get("CFW_TEST_BOOTSTRAP_FAILURE")
+    if failure == "before_id":
+        print("bootstrap failed", file=sys.stderr)
+        sys.exit(24)
+    if failure == "missing_id":
+        sys.exit(0)
+    session_id = os.environ.get("CFW_TEST_SESSION_ID", {SESSION_IDS!r}[harness])
+    event = (
+        {{"type": "thread.started", "thread_id": session_id}} if harness == "codex"
+        else {{"event": "init", "conversation_id": session_id, "init": {{}}}}
+    )
+    print(json.dumps(event), flush=True)
+    if failure == "after_id":
+        sys.exit(24)
+else:
+    if os.environ.get("CFW_TEST_RESUME_FAILURE"):
+        print("conversation not found", file=sys.stderr)
+        sys.exit(25)
+    if {bool(message)!r}:
+        print({message!r})
+    sys.exit({status!r})
+'''
+
+
+def calls(log):
+    return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def assert_bootstrap(call, harness, repo):
+    name, cwd, args = call
+    assert (name, cwd) == (harness, str(repo))
+    if harness == "codex":
+        assert args[0] == "exec"
+        assert "--json" in args
+    else:
+        assert "--print" in args
+        assert args[args.index("--output-format") + 1] == "stream-json"
+    assert all("# Manager" not in arg for arg in args)
+
+
+def assert_resume(call, harness, repo, session_id):
+    name, cwd, args = call
+    assert (name, cwd) == (harness, str(repo))
+    expected = ["resume", session_id] if harness == "codex" else ["--conversation", session_id, "-i"]
+    assert args[:-1] == expected
+    return args[-1]
+
+
+def session_pins(repo):
+    return tomllib.loads((repo / ".coding/sessions.toml").read_text())
 
 
 @pytest.fixture
 def repo(tmp_path):
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    return tmp_path
+    project = tmp_path / "repo"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    return project
 
 
-@pytest.mark.parametrize("harness,expected", [("codex", "1"), ("agy", "2 -i")])
-def test_manager_launch_and_handoff(repo, harness, expected):
+def test_uninitialized_repo_requires_init(repo, tmp_path):
+    path = make_path(tmp_path / "bin", codex=fake_harness(tmp_path / "calls.jsonl"))
+    for args in ((), ("--harness", "codex"), ("status",)):
+        result = invoke(repo, *args, PATH=path)
+        assert result.returncode == 1
+        assert "run cfw init first" in result.stderr
+
+
+def test_init_empty_manifest_unset_status_and_reinit_refused(repo, tmp_path):
+    path = make_path(tmp_path / "bin", codex=fake_harness(tmp_path / "calls.jsonl"))
+    init = invoke(repo, "init", PATH=path)
+    assert init.returncode == 0
+    assert "cfw --harness codex (or agy)" in init.stdout
+    manifest = repo / ".coding/project.toml"
+    assert manifest.read_text() == ""
+
+    reinit = invoke(repo, "init", PATH=path)
+    assert reinit.returncode == 1
+    assert "already initialized" in reinit.stderr
+    assert manifest.read_text() == ""
+
+    status = invoke(repo, "status", PATH=path)
+    assert status.returncode == 0
+    assert f"{repo} [unset]" in status.stdout
+    assert "No checkpoint yet." in status.stdout
+
+    bare = invoke(repo, PATH=path)
+    assert bare.returncode == 1
+    assert "no harness selected yet" in bare.stderr
+    assert manifest.read_text() == ""
+
+    first = invoke(repo, "--harness", "codex", PATH=path)
+    assert first.returncode == 0
+    assert manifest.read_text() == 'harness = "codex"\n'
+
+    reinit_after = invoke(repo, "init", PATH=path)
+    assert reinit_after.returncode == 1
+    assert "already initialized" in reinit_after.stderr
+    assert manifest.read_text() == 'harness = "codex"\n'
+
+
+@pytest.mark.parametrize("harness", SESSION_IDS)
+def test_manager_launch_and_handoff(repo, tmp_path, harness):
     nested = repo / "component"
     nested.mkdir()
     (repo / "AGENTS.md").write_text("project rules")
-    fake = nested / harness
-    fake.write_text('#!/bin/sh\npwd\necho "$#"\n'
-                    'if [ "$#" = 2 ]; then echo "$1"; shift; fi\nprintf "%s" "$1"\nexit 17\n')
-    fake.chmod(0o755)
-    path = f"{nested}:{os.environ['PATH']}"
-    assert invoke(nested, "init", "--harness", harness).returncode == 0
-    assert invoke(nested, "init").returncode != 0
-    assert "No checkpoint yet" in invoke(repo, "status").stdout
-    run = invoke(nested, "--objective", "sample task", PATH=path)
+    log = tmp_path / "calls.jsonl"
+    path = make_path(tmp_path / "bin", **{harness: fake_harness(log, status=17)})
+
+    assert invoke(nested, "init", PATH=path).returncode == 0
+    assert invoke(nested, "init", PATH=path).returncode == 1
+    status = invoke(repo, "status", PATH=path)
+    assert f"{repo} [unset]" in status.stdout
+    assert "No checkpoint yet." in status.stdout
+
+    run = invoke(nested, "--harness", harness, PATH=path)
     assert run.returncode == 17
-    lines = run.stdout.splitlines()
-    assert lines[:1 + len(expected.split())] == [str(repo), *expected.split()]
-    for heading in ("Manager", "Plan", "Test", "Interface", "Implementation",
-                    "Approval", "Audit", "Checkpoint", "Delegation"):
-        assert f"# {heading}\n" in run.stdout
-    assert run.stdout.endswith("Human's requested objective:\nsample task")
+    bootstrap, resume = calls(log)
+    assert_bootstrap(bootstrap, harness, repo)
+    prompt = assert_resume(resume, harness, repo, SESSION_IDS[harness])
+    assert session_pins(repo) == {harness: SESSION_IDS[harness]}
+    for folder, names in (
+        ("roles", ("manager", "test", "interface", "implementation")),
+        ("workflow", ("approval", "audit", "checkpoint", "delegation")),
+    ):
+        for name in names:
+            body = (FRAMEWORK_ROOT / folder / f"{name}.md").read_text().strip()
+            assert body
+            assert f"# {name.title()}\n{body}" in prompt
+    assert "# Plan" not in prompt.splitlines()
+    assert "Use native subagents of the active harness." in prompt
+    assert "Human's requested objective:" not in prompt
     assert (repo / "AGENTS.md").read_text() == "project rules"
+    assert (repo / ".coding/project.toml").read_text() == f'harness = "{harness}"\n'
+
     (repo / ".coding/checkpoint.md").write_text("Awaiting human review")
-    assert "Awaiting human review" in invoke(nested, "status").stdout
+    status_after = invoke(nested, "status", PATH=path)
+    assert f"{repo} [{harness}]" in status_after.stdout
+    assert "Awaiting human review" in status_after.stdout
+
+    reuse = invoke(nested, PATH=path)
+    assert reuse.returncode == 17
+    assert calls(log) == [bootstrap, resume, resume]
 
 
-def test_exclusive_session(repo):
-    assert invoke(repo, "init").returncode == 0
-    fake = repo / "codex"
-    fake.write_text("#!/bin/sh\nexit 0\n")
-    fake.chmod(0o755)
-    path = f"{repo}:{os.environ['PATH']}"
+def test_switch_harness_updates_manifest_and_preserves_checkpoint(repo, tmp_path):
+    log = tmp_path / "calls.jsonl"
+    path = make_path(
+        tmp_path / "bin",
+        codex=fake_harness(log, "ran:codex"),
+        agy=fake_harness(log, "ran:agy"),
+    )
+    assert invoke(repo, "init", PATH=path).returncode == 0
+
+    first = invoke(repo, "--harness", "codex", PATH=path)
+    assert first.returncode == 0
+    assert first.stdout.strip() == "ran:codex"
+    assert (repo / ".coding/project.toml").read_text() == 'harness = "codex"\n'
+
+    (repo / ".coding/checkpoint.md").write_text("In progress handoff")
+
+    switched = invoke(repo, "--harness", "agy", PATH=path)
+    assert switched.returncode == 0
+    assert switched.stdout.strip() == "ran:agy"
+    assert (repo / ".coding/project.toml").read_text() == 'harness = "agy"\n'
+    assert (repo / ".coding/checkpoint.md").read_text() == "In progress handoff"
+
+    status = invoke(repo, "status", PATH=path)
+    assert f"{repo} [agy]" in status.stdout
+    assert "In progress handoff" in status.stdout
+
+    reused = invoke(repo, PATH=path)
+    assert reused.returncode == 0
+    assert reused.stdout.strip() == "ran:agy"
+
+    switched_back = invoke(repo, "--harness", "codex", PATH=path)
+    assert switched_back.returncode == 0
+    assert switched_back.stdout.strip() == "ran:codex"
+    assert (repo / ".coding/project.toml").read_text() == 'harness = "codex"\n'
+    assert (repo / ".coding/checkpoint.md").read_text() == "In progress handoff"
+
+    codex_bootstrap, codex_resume, agy_bootstrap, agy_resume, agy_reuse, codex_reuse = calls(log)
+    assert_bootstrap(codex_bootstrap, "codex", repo)
+    assert_bootstrap(agy_bootstrap, "agy", repo)
+    assert_resume(codex_resume, "codex", repo, SESSION_IDS["codex"])
+    assert_resume(agy_resume, "agy", repo, SESSION_IDS["agy"])
+    assert codex_reuse == codex_resume
+    assert agy_reuse == agy_resume
+    assert session_pins(repo) == SESSION_IDS
+
+
+def test_projects_pin_separate_sessions(repo, tmp_path):
+    log = tmp_path / "calls.jsonl"
+    path = make_path(tmp_path / "bin", codex=fake_harness(log))
+    second_repo = tmp_path / "second"
+    subprocess.run(["git", "init", "-q", str(second_repo)], check=True)
+
+    for project, session_id in ((repo, SESSION_IDS["codex"]), (second_repo, SECOND_PROJECT_ID)):
+        assert invoke(project, "init", PATH=path).returncode == 0
+        assert invoke(project, "--harness", "codex", PATH=path, CFW_TEST_SESSION_ID=session_id).returncode == 0
+        assert session_pins(project) == {"codex": session_id}
+
+    assert invoke(repo, PATH=path).returncode == 0
+    first_bootstrap, first_resume, second_bootstrap, second_resume, first_reuse = calls(log)
+    assert_bootstrap(first_bootstrap, "codex", repo)
+    assert_resume(first_resume, "codex", repo, SESSION_IDS["codex"])
+    assert_bootstrap(second_bootstrap, "codex", second_repo)
+    assert_resume(second_resume, "codex", second_repo, SECOND_PROJECT_ID)
+    assert first_reuse == first_resume
+
+
+@pytest.mark.parametrize("failure", ["before_id", "missing_id", "invalid_id", "after_id"])
+def test_failed_bootstrap_does_not_launch_interactive(repo, tmp_path, failure):
+    log = tmp_path / "calls.jsonl"
+    path = make_path(tmp_path / "bin", codex=fake_harness(log))
+    assert invoke(repo, "init", PATH=path).returncode == 0
+
+    failure_env = (
+        {"CFW_TEST_SESSION_ID": "not-a-uuid"}
+        if failure == "invalid_id"
+        else {"CFW_TEST_BOOTSTRAP_FAILURE": failure}
+    )
+    result = invoke(repo, "--harness", "codex", PATH=path, **failure_env)
+    assert result.returncode != 0
+    (bootstrap,) = calls(log)
+    assert_bootstrap(bootstrap, "codex", repo)
+
+    if failure == "after_id":
+        assert session_pins(repo) == {"codex": SESSION_IDS["codex"]}
+        assert invoke(repo, "--harness", "codex", PATH=path).returncode == 0
+        _, resume = calls(log)
+        assert_resume(resume, "codex", repo, SESSION_IDS["codex"])
+    else:
+        assert not (repo / ".coding/sessions.toml").exists()
+
+
+@pytest.mark.parametrize("harness", SESSION_IDS)
+def test_missing_native_conversation_keeps_existing_pin(repo, tmp_path, harness):
+    log = tmp_path / "calls.jsonl"
+    path = make_path(tmp_path / "bin", **{harness: fake_harness(log)})
+    assert invoke(repo, "init", PATH=path).returncode == 0
+    assert invoke(repo, "--harness", harness, PATH=path).returncode == 0
+
+    missing = invoke(repo, PATH=path, CFW_TEST_RESUME_FAILURE="1", CFW_TEST_SESSION_ID=SECOND_PROJECT_ID)
+    assert missing.returncode == 25
+    assert "conversation not found" in missing.stderr
+    assert session_pins(repo) == {harness: SESSION_IDS[harness]}
+    assert invoke(repo, PATH=path).returncode == 0
+    bootstrap, resume, failed_resume, recovered_resume = calls(log)
+    assert_bootstrap(bootstrap, harness, repo)
+    assert_resume(resume, harness, repo, SESSION_IDS[harness])
+    assert failed_resume == recovered_resume == resume
+
+
+def test_legacy_manifest_works_on_bare_cfw(repo, tmp_path):
+    path = make_path(tmp_path / "bin", agy=fake_harness(tmp_path / "calls.jsonl", "legacy:agy"))
+    (repo / ".coding").mkdir()
+    (repo / ".coding/project.toml").write_text('harness = "agy"\n')
+
+    status = invoke(repo, "status", PATH=path)
+    assert status.returncode == 0
+    assert f"{repo} [agy]" in status.stdout
+
+    run = invoke(repo, PATH=path)
+    assert run.returncode == 0
+    assert run.stdout.strip() == "legacy:agy"
+
+
+@pytest.mark.parametrize("bad_manifest", ['harness = [\n', 'harness = "other"\n', 'harness = ["codex"]\n'])
+def test_invalid_manifest_rejected(repo, tmp_path, bad_manifest):
+    path = make_path(tmp_path / "bin", codex=fake_harness(tmp_path / "calls.jsonl"))
+    (repo / ".coding").mkdir()
+    (repo / ".coding/project.toml").write_text(bad_manifest)
+
+    for args in ((), ("--harness", "codex"), ("status",)):
+        result = invoke(repo, *args, PATH=path)
+        assert result.returncode == 1
+        assert (repo / ".coding/project.toml").read_text() == bad_manifest
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("init", "--harness", "codex"),
+        ("--harness", "agy", "init"),
+        ("--harness", "agy", "status"),
+        ("status", "--harness", "agy"),
+        ("--harness", "codex", "--objective", "sample task"),
+        ("open",),
+    ],
+)
+def test_invalid_flag_combinations_rejected(repo, tmp_path, args):
+    path = make_path(tmp_path / "bin")
+    result = invoke(repo, *args, PATH=path)
+    assert result.returncode == 2
+
+
+def test_missing_binary_preserves_manifest(repo, tmp_path):
+    path = make_path(tmp_path / "bin", codex=fake_harness(tmp_path / "calls.jsonl"))
+    assert invoke(repo, "init", PATH=path).returncode == 0
+    manifest = repo / ".coding/project.toml"
+
+    missing_initial = invoke(repo, "--harness", "agy", PATH=path)
+    assert missing_initial.returncode == 1
+    assert "agy is not installed or not on PATH" in missing_initial.stderr
+    assert manifest.read_text() == ""
+
+    assert invoke(repo, "--harness", "codex", PATH=path).returncode == 0
+    assert manifest.read_text() == 'harness = "codex"\n'
+
+    missing_switch = invoke(repo, "--harness", "agy", PATH=path)
+    assert missing_switch.returncode == 1
+    assert "agy is not installed or not on PATH" in missing_switch.stderr
+    assert manifest.read_text() == 'harness = "codex"\n'
+
+
+def test_exclusive_session_cross_harness_preserves_manifest(repo, tmp_path):
+    log = tmp_path / "calls.jsonl"
+    path = make_path(
+        tmp_path / "bin",
+        codex=fake_harness(log),
+        agy=fake_harness(log),
+    )
+    assert invoke(repo, "init", PATH=path).returncode == 0
+    assert invoke(repo, "--harness", "codex", PATH=path).returncode == 0
+    manifest = repo / ".coding/project.toml"
+    assert manifest.read_text() == 'harness = "codex"\n'
+
     with (repo / ".git/cfw-manager.lock").open("a") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
-        assert "already active" in invoke(repo, PATH=path).stderr
-    assert invoke(repo, PATH=path).returncode == 0
+        blocked_switch = invoke(repo, "--harness", "agy", PATH=path)
+        assert blocked_switch.returncode == 1
+        assert "already active" in blocked_switch.stderr
+        assert manifest.read_text() == 'harness = "codex"\n'
+
+        blocked_bare = invoke(repo, PATH=path)
+        assert blocked_bare.returncode == 1
+        assert "already active" in blocked_bare.stderr
+        assert len(calls(log)) == 2
+        assert session_pins(repo) == {"codex": SESSION_IDS["codex"]}
+
+    after_unlock = invoke(repo, "--harness", "agy", PATH=path)
+    assert after_unlock.returncode == 0
+    assert manifest.read_text() == 'harness = "agy"\n'
 
 
-def test_refuse_symlinked_state_and_removed_open(repo):
-    assert invoke(repo, "open").returncode == 2
+def test_spawn_oserror_rolls_back_manifest(repo, tmp_path):
+    path = make_path(
+        tmp_path / "bin",
+        codex=fake_harness(tmp_path / "calls.jsonl"),
+        agy="#!/nonexistent/interpreter\n",
+    )
+    assert invoke(repo, "init", PATH=path).returncode == 0
+    manifest = repo / ".coding/project.toml"
+
+    # Rollback to empty manifest on first launch OSError
+    first_fail = invoke(repo, "--harness", "agy", PATH=path)
+    assert first_fail.returncode == 1
+    assert manifest.read_text() == ""
+    assert list((repo / ".coding").glob(".project.*.tmp")) == []
+
+    # Persist codex, then verify rollback restores codex on switch OSError
+    assert invoke(repo, "--harness", "codex", PATH=path).returncode == 0
+    assert manifest.read_text() == 'harness = "codex"\n'
+
+    switch_fail = invoke(repo, "--harness", "agy", PATH=path)
+    assert switch_fail.returncode == 1
+    assert manifest.read_text() == 'harness = "codex"\n'
+    assert list((repo / ".coding").glob(".project.*.tmp")) == []
+    assert session_pins(repo) == {"codex": SESSION_IDS["codex"]}
+
+    make_path(tmp_path / "bin", agy=fake_harness(tmp_path / "calls.jsonl"))
+    assert invoke(repo, "--harness", "agy", PATH=path).returncode == 0
+    assert invoke(repo, "--harness", "codex", PATH=path).returncode == 0
+
+    make_path(tmp_path / "bin", agy="#!/nonexistent/interpreter\n")
+    resume_fail = invoke(repo, "--harness", "agy", PATH=path)
+    assert resume_fail.returncode == 1
+    assert manifest.read_text() == 'harness = "codex"\n'
+    assert list((repo / ".coding").glob(".project.*.tmp")) == []
+    assert session_pins(repo) == SESSION_IDS
+
+
+def test_refuse_symlinked_state(repo, tmp_path):
+    path = make_path(tmp_path / "bin", codex=fake_harness(tmp_path / "calls.jsonl"))
+
     state = repo / ".coding"
     state.symlink_to(repo / ".git")
-    assert "symlink" in invoke(repo, "init").stderr
+    res_dir = invoke(repo, "init", PATH=path)
+    assert res_dir.returncode == 1
+    assert "symlink" in res_dir.stderr
     assert not (repo / ".git/project.toml").exists()
+    state.unlink()
+
+    state.mkdir()
+    outside = tmp_path / "outside.toml"
+    outside.write_text('harness = "codex"\n')
+    (state / "project.toml").symlink_to(outside)
+    for args in (("status",), ("--harness", "codex")):
+        res = invoke(repo, *args, PATH=path)
+        assert res.returncode == 1
+        assert "symlink" in res.stderr
+    (state / "project.toml").unlink()
+
+    (state / "project.toml").write_text('harness = "codex"\n')
+    outside_cp = tmp_path / "outside.md"
+    outside_cp.write_text("secret")
+    (state / "checkpoint.md").symlink_to(outside_cp)
+    for args in (("status",), ("--harness", "codex")):
+        res = invoke(repo, *args, PATH=path)
+        assert res.returncode == 1
+        assert "symlink" in res.stderr

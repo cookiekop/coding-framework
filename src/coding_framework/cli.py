@@ -3,39 +3,61 @@ import shutil
 import subprocess
 import sys
 
-from .adapters import COMMANDS
+from .adapters import HARNESSES
 from .instructions import manager_prompt
 from .project import Project
+from .session import bootstrap
 
 
 def run(args: argparse.Namespace) -> int:
     project = Project.discover()
     if args.command == "init":
-        project.initialize(args.harness)
-        print(f"Initialized {project.root} for {args.harness}. Run cfw in this pane.")
+        project.initialize()
+        print(f"Initialized {project.root}. Run cfw --harness codex (or agy) in this pane.")
         return 0
-    harness = project.harness()
     if args.command == "status":
-        print(f"{project.root} [{harness}]")
+        stored = project.harness()
+        print(f"{project.root} [{stored or 'unset'}]")
         print(project.checkpoint.read_text() if project.checkpoint.exists() else "No checkpoint yet.")
         return 0
-    if not shutil.which(harness):
-        raise ValueError(f"{harness} is not installed or not on PATH")
     with project.manager_lock():
-        return subprocess.run(COMMANDS[harness](manager_prompt(args.objective)), cwd=project.root).returncode
+        stored = project.harness()
+        harness = args.harness or stored
+        if not harness:
+            raise ValueError("no harness selected yet; run cfw --harness codex (or agy)")
+        if not shutil.which(harness):
+            raise ValueError(f"{harness} is not installed or not on PATH")
+        prompt = manager_prompt()
+        session_id = project.session_ids().get(harness)
+        if session_id is None:
+            returncode, session_id = bootstrap(
+                harness, project.root, lambda value: project.pin_session(harness, value)
+            )
+            if returncode:
+                return returncode
+            if session_id is None:
+                raise ValueError(f"{harness} did not report a valid session ID during bootstrap")
+
+        previous = project.set_harness(harness) if harness != stored else None
+        try:
+            command = HARNESSES[harness].resume_command(session_id, prompt)
+            return subprocess.run(command, cwd=project.root).returncode
+        except OSError:
+            if previous is not None:
+                project.write_manifest_bytes(previous)
+            raise
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="cfw", description="Enter the project manager in this terminal.")
     parser.set_defaults(command=None)
-    parser.add_argument("--objective", help="initial task for the manager")
+    parser.add_argument("--harness", choices=HARNESSES, default=None, help="harness to run for this session")
     commands = parser.add_subparsers(dest="command")
-    init = commands.add_parser("init", help="initialize this project")
-    init.add_argument("--harness", choices=COMMANDS, default="codex")
+    commands.add_parser("init", help="initialize this project")
     commands.add_parser("status", help="show the last manager checkpoint")
     args = parser.parse_args()
-    if args.objective and args.command:
-        parser.error("--objective is only for starting a manager")
+    if args.harness and args.command:
+        parser.error("--harness is only for starting a manager")
     try:
         return run(args)
     except (OSError, ValueError) as error:

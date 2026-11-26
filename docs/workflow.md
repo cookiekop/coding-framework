@@ -1,11 +1,27 @@
 # Project workflow
 
-Enter a project in any existing terminal pane. Run `cfw init --harness codex`
-or `cfw init --harness agy` once, then `cfw`. The launcher starts the selected
-native CLI at the Git root and passes it the shared [roles](../roles/) and
-[workflow rules](../workflow/). Workers report to the manager. No Herdr API,
-custom TUI, global instructions or project templates are involved.
+Enter a project in any existing terminal pane. Run `cfw init` once, then start
+the manager with `cfw --harness codex` or `cfw --harness agy`. The last chosen
+harness is saved in `.coding/project.toml`, so later sessions can run bare
+`cfw` to reuse it or pass `--harness` again to switch. The launcher starts the
+active native CLI at the Git root. On first use of a harness it runs a short
+initialization turn to obtain the conversation ID, saves the ID in
+`.coding/sessions.toml`, and opens the interactive manager with the current
+[roles](../roles/) and [workflow rules](../workflow/). Enter objectives in
+that conversation. Subsequent launches resume the saved ID directly.
 
-Use `cfw status` from another shell to read the latest written checkpoint.
-After a restart the manager uses that checkpoint and the working tree, not
-a replay of chat history. Switching Herdr panes does not restart the manager.
+If the native harness reports that a saved conversation is unavailable,
+`cfw` keeps its ID so you can retry after restoring access. If you deleted
+the conversation and want a replacement, remove only that harness's entry
+from `.coding/sessions.toml` while the manager is closed, then launch it again.
+
+Use `cfw status` from another shell to read the latest written checkpoint
+(showing `[unset]` before the first harness is chosen). Each harness keeps
+its own conversation history. When switching harnesses, the manager checks
+the shared checkpoint against the working tree.
+
+The manager plans the work and gives each specialist its role instructions
+and relevant history. When the harness isolates a worker, the manager includes
+the requirements, decisions and prior attempts it needs in the assignment.
+The manager selects the model and reasoning effort for each task using the
+controls the harness exposes. Test independently audits the final changes.
