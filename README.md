@@ -28,8 +28,9 @@ Herdr manages panes and projects; it is optional. No global or project
 ## How it works
 
 The project stores the selected harness in `.coding/project.toml`, manager
-conversation IDs in `.coding/sessions.toml`, and the shared handoff in
-`.coding/checkpoint.md`. One manager can run at a time across a repository
+conversation IDs in `.coding/sessions.toml`, the shared handoff in
+`.coding/checkpoint.md`, and approved design or interface decisions in
+`.coding/decisions/`. One manager can run at a time across a repository
 and its linked worktrees.
 
 The shared [roles](roles/) and [workflow](docs/workflow.md) define the approval,
