@@ -1,9 +1,30 @@
+from pathlib import Path
+import shutil
+import sys
+
+
+def _executable() -> list[str]:
+    if sys.platform != "win32":
+        return ["codex"]
+    command = shutil.which("codex")
+    if command is None:
+        raise FileNotFoundError("codex is not installed or not on PATH")
+    shim = Path(command)
+    if shim.suffix.lower() == ".cmd":
+        # Invoke npm's entry point directly so cmd.exe never parses the manager prompt.
+        entry = shim.parent / "node_modules/@openai/codex/bin/codex.js"
+        if entry.is_file():
+            node = shim.with_name("node.exe")
+            return [str(node) if node.is_file() else "node", str(entry)]
+    return [command]
+
+
 def bootstrap_command(prompt: str) -> list[str]:
-    return ["codex", "exec", "--json", prompt]
+    return [*_executable(), "exec", "--json", prompt]
 
 
 def resume_command(session_id: str, prompt: str) -> list[str]:
-    return ["codex", "resume", session_id, prompt]
+    return [*_executable(), "resume", session_id, prompt]
 
 
 def session_id(event: dict) -> object:
