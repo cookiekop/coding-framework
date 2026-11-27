@@ -6,7 +6,8 @@ Implementation and Test specialists as needed.
 
 ## Start
 
-Install Git and Python 3.11+, then run the installer on macOS or Linux:
+Install Git and uv. The installer uses uv to obtain Python 3.11 when needed.
+On macOS or Linux, run:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/cookiekop/coding-framework/main/scripts/install.sh | sh

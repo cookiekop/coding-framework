@@ -1,8 +1,7 @@
-"""Install the cfw launcher using Python 3.11+ and Git."""
+"""Install the cfw launcher using uv and Git."""
 
 import os
 from pathlib import Path
-import shlex
 import shutil
 import subprocess
 import sys
@@ -46,8 +45,8 @@ def link_launcher(launcher: Path) -> Path:
 
 
 def install():
-    if sys.version_info < (3, 11) or not shutil.which("git"):
-        sys.exit("cfw requires Python 3.11+ and Git.")
+    if not shutil.which("uv") or not shutil.which("git"):
+        sys.exit("cfw requires Git and uv.")
     if (ROOT / ".git").is_dir():
         origin = subprocess.check_output(["git", "-C", ROOT, "config", "--get", "remote.origin.url"], text=True).strip()
         branch = subprocess.check_output(["git", "-C", ROOT, "branch", "--show-current"], text=True).strip()
@@ -59,10 +58,10 @@ def install():
     BIN.mkdir(exist_ok=True)
     if os.name == "nt":
         launcher = BIN / "cfw.cmd"
-        launcher.write_text(f'@echo off\n"{sys.executable}" "{ROOT / "scripts" / "launch.py"}" %*\n')
+        launcher.write_text(f'@echo off\nuv run --no-project --python 3.11 --script "{ROOT / "scripts" / "launch.py"}" %*\n')
     else:
         launcher = BIN / "cfw"
-        launcher.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$HOME/.coding/scripts/launch.py" "$@"\n')
+        launcher.write_text('#!/bin/sh\nexec uv run --no-project --python 3.11 --script "$HOME/.coding/scripts/launch.py" "$@"\n')
         launcher.chmod(0o755)
     link = link_launcher(launcher)
     print(f"Installed {link}. Run cfw --help.")
