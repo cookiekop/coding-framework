@@ -19,25 +19,25 @@ def run(args: argparse.Namespace) -> int:
     project = Project.discover()
     if args.command == "init":
         project.initialize()
-        print(f"Initialized {project.root}. Run cfw --harness codex (or agy) in this pane.")
+        print(f"Initialized {project.root}. Run cfw in this pane.")
         return 0
     if args.command == "status":
         stored = project.harness()
         print(f"{project.root} [{stored or 'unset'}]")
         print(project.checkpoint.read_text() if project.checkpoint.exists() else "No checkpoint yet.")
         return 0
+    project.initialize(exist_ok=True)
     with project.manager_lock():
         stored = project.harness()
-        harness = args.harness or stored
-        if not harness:
-            raise ValueError("no harness selected yet; run cfw --harness codex (or agy)")
+        harness = args.harness or stored or "codex"
         if not shutil.which(harness):
             raise ValueError(f"{harness} is not installed or not on PATH")
         prompt = manager_prompt()
         session_id = project.session_ids().get(harness)
         if session_id is None:
             returncode, session_id = bootstrap(
-                harness, project.root, lambda value: project.pin_session(harness, value)
+                harness, project.root, lambda value: project.pin_session(harness, value),
+                git_worktree=project.git_worktree,
             )
             if returncode:
                 return returncode

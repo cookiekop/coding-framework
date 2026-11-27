@@ -16,13 +16,6 @@ from .adapters import HARNESSES
 from .session import valid_session_id
 
 
-def git_path(option: str) -> Path:
-    result = subprocess.run(["git", "rev-parse", option], capture_output=True, text=True)
-    if result.returncode:
-        raise ValueError("run cfw inside a Git working tree")
-    return Path(result.stdout.rstrip("\n")).resolve()
-
-
 def check_state_path(path: Path) -> None:
     if path.parent.is_symlink() or path.is_symlink():
         raise ValueError("refusing symlinked project state")
@@ -55,23 +48,42 @@ class Project:
     checkpoint: Path
     sessions: Path
     lock: Path
+    git_worktree: bool
 
     @classmethod
     def discover(cls) -> "Project":
-        root = git_path("--show-toplevel")
+        cwd = Path.cwd()
+        ancestors = (cwd, *cwd.parents)
+        git_worktree = bool(os.environ.get("GIT_DIR")) or any(
+            (folder / ".git").exists() for folder in ancestors
+        )
+        if git_worktree:
+            result = subprocess.run(
+                ["git", "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
+                capture_output=True,
+                text=True,
+            )
+            if result.returncode:
+                raise ValueError(result.stderr.strip() or "cannot resolve Git working tree")
+            root, lock_dir = (Path(path).resolve() for path in result.stdout.splitlines())
+        else:
+            root = next((folder for folder in ancestors if (folder / ".coding/project.toml").exists()), cwd)
+            lock_dir = root / ".coding"
         state = root / ".coding"
         manifest, checkpoint, sessions = state / "project.toml", state / "checkpoint.md", state / "sessions.toml"
-        for path in (manifest, checkpoint, sessions):
+        lock = lock_dir / "cfw-manager.lock"
+        for path in (manifest, checkpoint, sessions, lock):
             check_state_path(path)
-        return cls(root, manifest, checkpoint, sessions, git_path("--git-common-dir") / "cfw-manager.lock")
+        return cls(root, manifest, checkpoint, sessions, lock, git_worktree)
 
-    def initialize(self) -> None:
+    def initialize(self, *, exist_ok: bool = False) -> None:
         self.manifest.parent.mkdir(exist_ok=True)
         try:
             with self.manifest.open("x") as stream:
                 stream.write("")
         except FileExistsError:
-            raise ValueError("project already initialized; manifest unchanged") from None
+            if not exist_ok:
+                raise ValueError("project already initialized; manifest unchanged") from None
 
     def harness(self) -> str | None:
         check_state_path(self.manifest)
@@ -127,5 +139,5 @@ class Project:
                 else:
                     fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except (BlockingIOError, PermissionError):
-                raise ValueError("a cfw manager is already active for this repository") from None
+                raise ValueError("a cfw manager is already active for this project") from None
             yield

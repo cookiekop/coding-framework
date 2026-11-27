@@ -20,13 +20,15 @@ def valid_session_id(value: object) -> TypeGuard[str]:
         return False
 
 
-def bootstrap(harness: str, root: Path, pin: Callable[[str], None]) -> tuple[int, str | None]:
+def bootstrap(
+    harness: str, root: Path, pin: Callable[[str], None], *, git_worktree: bool
+) -> tuple[int, str | None]:
     adapter = HARNESSES[harness]
     session_id = None
     diagnostic = None
     failed = False
     with subprocess.Popen(
-        adapter.bootstrap_command(BOOTSTRAP_PROMPT),
+        adapter.bootstrap_command(BOOTSTRAP_PROMPT, git_worktree=git_worktree),
         cwd=root,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,

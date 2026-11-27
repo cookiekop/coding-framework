@@ -1,10 +1,11 @@
 # Project workflow
 
-Enter a project in any existing terminal pane. Run `cfw init` once, then start
-the manager with `cfw --harness codex` or `cfw --harness agy`. The last chosen
-harness is saved in `.coding/project.toml`, so later sessions can run bare
-`cfw` to reuse it or pass `--harness` again to switch. The launcher starts the
-active native CLI at the Git root. On first use of a harness it runs a short
+Enter a project folder in any existing terminal pane and run `cfw`. On first
+launch it initializes the project and selects Codex. Use `--harness agy` to
+start with Antigravity. Later launches use the harness saved in
+`.coding/project.toml` unless you pass `--harness` to switch. The launcher
+starts the native CLI at the Git root if present. In ordinary folders it uses
+the nearest ancestor with a project manifest or initializes the current folder. On first use of a harness it runs a short
 initialization turn to obtain the conversation ID, saves the ID in
 `.coding/sessions.toml`, and opens the interactive manager with the current
 [roles](../roles/) and [workflow rules](../workflow/). Enter objectives in

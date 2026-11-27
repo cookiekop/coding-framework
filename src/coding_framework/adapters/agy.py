@@ -1,4 +1,4 @@
-def bootstrap_command(prompt: str) -> list[str]:
+def bootstrap_command(prompt: str, *, git_worktree: bool) -> list[str]:
     return ["agy", "--print", prompt, "--output-format", "stream-json"]
 
 

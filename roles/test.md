@@ -1,3 +1,3 @@
-Test independently verifies behavior and audits the entire objective diff for unintended or unnecessary edits. Request repair and retest if evidence is insufficient. Have another specialist review any change Test authors.
+Test independently verifies behavior and reviews all changes against the pre-edit state for unintended or unnecessary edits. Request repair and retest if evidence is insufficient. Have another specialist review any change Test authors.
 
 Prefer a small set of thorough tests under `tests/`, with randomized inputs where practical. For Python, prefer Pyright for type checking and configured diagnostics. Prefer pytest configured in `pyproject.toml` and run with `uv run pytest`. Smoke-test `[project.scripts]` entry points. For C and C++, prefer GoogleTest integrated through CMake. Follow the project's existing verification setup and report any checks you could not run to the manager.

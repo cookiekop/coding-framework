@@ -118,19 +118,38 @@ def repo(tmp_path):
     return project
 
 
-def test_uninitialized_repo_requires_init(repo, tmp_path):
-    path = make_path(tmp_path / "bin", codex=fake_harness(tmp_path / "calls.jsonl"))
-    for args in ((), ("--harness", "codex"), ("status",)):
-        result = invoke(repo, *args, PATH=path)
-        assert result.returncode == 1
-        assert "run cfw init first" in result.stderr
+@pytest.mark.parametrize("harness,args", [("codex", ()), ("agy", ("--harness", "agy"))])
+def test_first_launch_in_plain_folder_and_nested_resume(tmp_path, harness, args):
+    folder = tmp_path / "ordinary folder"
+    nested = folder / "nested"
+    nested.mkdir(parents=True)
+    log = tmp_path / "calls.jsonl"
+    path = make_path(tmp_path / "bin", **{harness: fake_harness(log)})
+    (tmp_path / "bin/git").unlink()
+
+    assert invoke(folder, "status", PATH=path).returncode == 1
+    assert not (folder / ".coding").exists()
+    assert invoke(folder, *args, PATH=path).returncode == 0
+    assert invoke(nested, PATH=path).returncode == 0
+    bootstrap, resume, reuse = calls(log)
+    assert_bootstrap(bootstrap, harness, folder)
+    if harness == "codex":
+        assert "--skip-git-repo-check" in bootstrap[2]
+    assert_resume(resume, harness, folder, SESSION_IDS[harness])
+    assert reuse == resume
+    assert not (folder / ".git").exists()
+    assert not (nested / ".coding").exists()
+    assert f"{folder} [{harness}]" in invoke(nested, "status", PATH=path).stdout
+    with (folder / ".coding/cfw-manager.lock").open("a") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        assert "already active" in invoke(nested, PATH=path).stderr
 
 
 def test_init_empty_manifest_unset_status_and_reinit_refused(repo, tmp_path):
     path = make_path(tmp_path / "bin", codex=fake_harness(tmp_path / "calls.jsonl"))
     init = invoke(repo, "init", PATH=path)
     assert init.returncode == 0
-    assert "cfw --harness codex (or agy)" in init.stdout
+    assert "Run cfw" in init.stdout
     manifest = repo / ".coding/project.toml"
     assert manifest.read_text() == ""
 
@@ -145,12 +164,7 @@ def test_init_empty_manifest_unset_status_and_reinit_refused(repo, tmp_path):
     assert "No checkpoint yet." in status.stdout
 
     bare = invoke(repo, PATH=path)
-    assert bare.returncode == 1
-    assert "no harness selected yet" in bare.stderr
-    assert manifest.read_text() == ""
-
-    first = invoke(repo, "--harness", "codex", PATH=path)
-    assert first.returncode == 0
+    assert bare.returncode == 0
     assert manifest.read_text() == 'harness = "codex"\n'
 
     reinit_after = invoke(repo, "init", PATH=path)

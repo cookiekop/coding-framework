@@ -19,8 +19,9 @@ def _executable() -> list[str]:
     return [command]
 
 
-def bootstrap_command(prompt: str) -> list[str]:
-    return [*_executable(), "exec", "--json", prompt]
+def bootstrap_command(prompt: str, *, git_worktree: bool) -> list[str]:
+    flags = [] if git_worktree else ["--skip-git-repo-check"]
+    return [*_executable(), "exec", "--json", *flags, prompt]
 
 
 def resume_command(session_id: str, prompt: str) -> list[str]:
