@@ -1,4 +1,5 @@
 import argparse
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,11 @@ from .session import bootstrap
 
 
 def run(args: argparse.Namespace) -> int:
+    if args.command == "uninstall":
+        script = Path.home() / ".coding" / "scripts" / "uninstall.py"
+        if not script.is_file():
+            raise ValueError(f"no cfw uninstaller found at {script}")
+        return subprocess.run([sys.executable, script]).returncode
     project = Project.discover()
     if args.command == "init":
         project.initialize()
@@ -55,6 +61,7 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("init", help="initialize this project")
     commands.add_parser("status", help="show the last manager checkpoint")
+    commands.add_parser("uninstall", help="remove the ~/.coding installation and its launcher links")
     args = parser.parse_args()
     if args.harness and args.command:
         parser.error("--harness is only for starting a manager")

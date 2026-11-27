@@ -6,9 +6,30 @@ Implementation and Test specialists as needed.
 
 ## Start
 
-On Linux, install Git, Python 3.11+ and an authenticated Codex or Antigravity
-CLI. From this checkout, install just the launcher with `uv tool install .`
-or use `scripts/cfw` directly. The Watchtower host installer also links `cfw`.
+Install Git and Python 3.11+, then run the installer on macOS or Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/cookiekop/coding-framework/main/scripts/install.py | python3 -
+```
+
+On Windows, run this in PowerShell:
+
+```powershell
+curl.exe -fsSL https://raw.githubusercontent.com/cookiekop/coding-framework/main/scripts/install.py | py -3 -
+```
+
+The installer clones the framework into `~/.coding` and symlinks its launcher
+into a standard directory already on PATH. On Linux and macOS it tries
+`~/.local/bin`, `~/bin`, and `/usr/local/bin`, plus `/opt/homebrew/bin` on macOS.
+On Windows it tries `Microsoft\WinGet\Links` and `Microsoft\WindowsApps`
+under `%LOCALAPPDATA%`. Windows symlink creation may require Developer Mode
+or elevated privileges. Run `cfw --help` after installation.
+Each installed launcher invocation attempts a fast-forward pull from `origin/main`
+and continues with the local checkout if the update fails. Authenticate
+your Codex or Antigravity CLI before starting a manager.
+
+Run `cfw uninstall` from any directory on Windows, macOS, or Linux to
+remove the installation checkout and its executable symlinks.
 
 ```sh
 cd path/to/project
