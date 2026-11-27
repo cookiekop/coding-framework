@@ -23,6 +23,12 @@ def link_directories() -> list[Path]:
     return candidates
 
 
+def is_launcher_link(link: Path, launcher: Path) -> bool:
+    if link.is_symlink():
+        return link.resolve() == launcher.resolve()
+    return link.is_file() and launcher.is_file() and link.samefile(launcher)
+
+
 def link_launcher(launcher: Path) -> Path:
     search_path = {Path(entry).resolve() for entry in os.get_exec_path() if entry and Path(entry).is_absolute()}
     errors = []
@@ -30,11 +36,16 @@ def link_launcher(launcher: Path) -> Path:
         if directory.resolve() not in search_path:
             continue
         link = directory / launcher.name
-        if link.is_symlink() and link.resolve() == launcher.resolve():
+        if is_launcher_link(link, launcher):
             return link
         try:
             directory.mkdir(parents=True, exist_ok=True)
-            link.symlink_to(launcher)
+            try:
+                link.symlink_to(launcher)
+            except OSError as error:
+                if getattr(error, "winerror", None) != 1314:
+                    raise
+                link.hardlink_to(launcher)
             return link
         except FileExistsError:
             sys.exit(f"{link} already exists. Resolve the conflict and rerun the installer.")

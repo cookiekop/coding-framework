@@ -23,14 +23,14 @@ The installer clones the framework into `~/.coding` and symlinks its launcher
 into a standard directory already on PATH. On Linux and macOS it tries
 `~/.local/bin`, `~/bin`, and `/usr/local/bin`, plus `/opt/homebrew/bin` on macOS.
 On Windows it tries `Microsoft\WinGet\Links` and `Microsoft\WindowsApps`
-under `%LOCALAPPDATA%`. Windows symlink creation may require Developer Mode
-or elevated privileges. Run `cfw --help` after installation.
+under `%LOCALAPPDATA%`. When Windows denies symlink privileges, the installer
+creates a hard link on the same volume. Run `cfw --help` after installation.
 Each installed launcher invocation attempts a fast-forward pull from `origin/main`
 and continues with the local checkout if the update fails. Authenticate
 your Codex or Antigravity CLI before starting a manager.
 
 Run `cfw uninstall` from any directory on Windows, macOS, or Linux to
-remove the installation checkout and its executable symlinks.
+remove the installation checkout and its executable links.
 
 ```sh
 cd path/to/project

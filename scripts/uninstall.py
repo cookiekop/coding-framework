@@ -7,7 +7,7 @@ import stat
 import subprocess
 import sys
 
-from install import BIN, REPO, ROOT, link_directories
+from install import BIN, REPO, ROOT, is_launcher_link, link_directories
 
 
 def retry_readonly(function, path, error):
@@ -34,7 +34,7 @@ def uninstall():
             sys.exit(f"Save local changes in {ROOT} before uninstalling.")
     for directory in link_directories():
         link = directory / launcher.name
-        if link.is_symlink() and link.resolve() == launcher.resolve():
+        if is_launcher_link(link, launcher):
             link.unlink()
     if ROOT.exists():
         shutil.rmtree(ROOT, onerror=retry_readonly)
