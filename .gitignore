@@ -1,15 +1,19 @@
+# Editor files
 *.bak
 *.tmp
 *.swp
 *~
 
-# Local validation scratch space.
+# Local project state
 .tmp/
 .coding/
 
+# Python
+.venv/
 __pycache__/
 .pytest_cache/
-.venv/
+
+# Build outputs
 *.egg-info/
 build/
 dist/
