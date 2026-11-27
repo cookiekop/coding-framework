@@ -9,13 +9,13 @@ Implementation and Test specialists as needed.
 Install Git and Python 3.11+, then run the installer on macOS or Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/cookiekop/coding-framework/main/scripts/install.py | python3 -
+curl -fsSL https://raw.githubusercontent.com/cookiekop/coding-framework/main/scripts/install.sh | sh
 ```
 
 On Windows, run this in PowerShell:
 
 ```powershell
-curl.exe -fsSL https://raw.githubusercontent.com/cookiekop/coding-framework/main/scripts/install.py | py -3 -
+Invoke-RestMethod https://raw.githubusercontent.com/cookiekop/coding-framework/main/scripts/install.ps1 | Invoke-Expression
 ```
 
 The installer clones the framework into `~/.coding` and symlinks its launcher
