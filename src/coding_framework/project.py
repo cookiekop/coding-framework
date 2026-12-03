@@ -94,7 +94,7 @@ class Project:
             return None
         value = data["harness"]
         if not isinstance(value, str) or value not in HARNESSES:
-            raise ValueError("project harness must be codex or agy")
+            raise ValueError(f"project harness must be one of {', '.join(HARNESSES)}")
         return value
 
     def write_manifest_bytes(self, data: bytes) -> None:
@@ -102,7 +102,7 @@ class Project:
 
     def set_harness(self, harness: str) -> bytes:
         if harness not in HARNESSES:
-            raise ValueError("project harness must be codex or agy")
+            raise ValueError(f"project harness must be one of {', '.join(HARNESSES)}")
         check_state_path(self.manifest)
         previous = self.manifest.read_bytes()
         self.write_manifest_bytes(f'harness = "{harness}"\n'.encode("utf-8"))

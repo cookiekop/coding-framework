@@ -1,12 +1,19 @@
-import fcntl
 import json
 import os
 import shutil
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
 import pytest
+
+from coding_framework.cli import main
+from coding_framework.instructions import manager_prompt
+from coding_framework.session import BOOTSTRAP_PROMPT
+
+if os.name == "posix":
+    import fcntl
 
 
 FRAMEWORK_ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +23,7 @@ SESSION_IDS = {
     "codex": "11111111-1111-4111-8111-111111111111",
     "agy": "22222222-2222-4222-8222-222222222222",
 }
+GROK_SESSION_ID = "44444444-4444-4444-8444-444444444444"
 SECOND_PROJECT_ID = "33333333-3333-4333-8333-333333333333"
 
 
@@ -31,6 +39,8 @@ def invoke(directory, *args, **env):
 
 
 def make_path(bin_dir: Path, **fakes: str) -> str:
+    if os.name != "posix":
+        pytest.skip("this launcher fixture requires POSIX scripts and file locking")
     bin_dir.mkdir(exist_ok=True)
     for tool in REQUIRED_TOOLS:
         target = shutil.which(tool)
@@ -484,3 +494,68 @@ def test_refuse_symlinked_state(repo, tmp_path):
         res = invoke(repo, *args, PATH=path)
         assert res.returncode == 1
         assert "symlink" in res.stderr
+
+
+@pytest.fixture
+def grok_cli(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    native = tmp_path / "fake_grok.py"
+    native.write_text(
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        "with Path('calls.jsonl').open('a', encoding='utf-8') as log:\n"
+        "    print(json.dumps(args), file=log)\n"
+        "if args[0] == '-p':\n"
+        "    print(Path('events.jsonl').read_text())\n"
+    )
+    popen = subprocess.Popen
+    which = shutil.which
+
+    def start(command, *args, **kwargs):
+        if command[0] == "grok":
+            command = [sys.executable, str(native), *command[1:]]
+        return popen(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", start)
+    monkeypatch.setattr(shutil, "which", lambda name: str(native) if name == "grok" else which(name))
+
+    def invoke(*args, events=()):
+        (tmp_path / "events.jsonl").write_text("\n".join(map(json.dumps, events)))
+        monkeypatch.setattr(sys, "argv", ["cfw", *args])
+        return main()
+
+    return invoke
+
+
+def test_grok_launch_resume_and_status(grok_cli, tmp_path, capsys):
+    events = [
+        {"type": "system", "subtype": "init", "session_id": GROK_SESSION_ID},
+        {"type": "result", "subtype": "success", "is_error": False, "result": "Ready."},
+    ]
+    assert grok_cli("--harness", "grok", events=events) == 0
+    assert grok_cli() == 0
+    assert grok_cli("status") == 0
+    assert "[grok]" in capsys.readouterr().out
+    assert session_pins(tmp_path) == {"grok": GROK_SESSION_ID}
+    commands = calls(tmp_path / "calls.jsonl")
+    resume = ["--resume", GROK_SESSION_ID, manager_prompt()]
+    assert commands == [["-p", BOOTSTRAP_PROMPT, "--output-format", "stream-json"], resume, resume]
+
+
+@pytest.mark.parametrize(
+    "events,pinned",
+    [
+        ([{"type": "user", "session_id": GROK_SESSION_ID}], False),
+        ([{"type": "system", "subtype": "init", "session_id": "invalid"}], False),
+        ([
+            {"type": "system", "subtype": "init", "session_id": GROK_SESSION_ID},
+            {"type": "result", "subtype": "error_during_execution", "is_error": True},
+        ], True),
+    ],
+)
+def test_failed_grok_bootstrap_stops_before_interactive_launch(grok_cli, tmp_path, events, pinned):
+    assert grok_cli("--harness", "grok", events=events) == 1
+    assert len(calls(tmp_path / "calls.jsonl")) == 1
+    assert (tmp_path / ".coding/sessions.toml").exists() == pinned
+    assert (tmp_path / ".coding/project.toml").read_text() == ""

@@ -27,7 +27,8 @@ under `%LOCALAPPDATA%`. When Windows denies symlink privileges, the installer
 creates a hard link on the same volume. Run `cfw --help` after installation.
 Each installed launcher invocation attempts a fast-forward pull from `origin/main`
 and continues with the local checkout if the update fails. Authenticate
-your Codex or Antigravity CLI before starting a manager.
+your chosen CLI before starting a manager. For Grok Build, install the native
+`grok` CLI and sign in with an account that has Grok Build access.
 
 Run `cfw uninstall` from any directory on Windows, macOS, or Linux to
 remove the installation checkout and its executable links.
@@ -37,6 +38,7 @@ cd path/to/project
 cfw                   # start Codex in a new project
 cfw --harness codex   # select Codex explicitly
 cfw --harness agy     # switch to the project's Antigravity manager
+cfw --harness grok    # switch to the project's Grok Build manager
 cfw                   # return to the last selected manager
 cfw status            # read the checkpoint from another pane
 ```
@@ -48,7 +50,7 @@ ancestor with a project manifest.
 
 The first launch for each harness creates a manager conversation. Later launches
 resume that exact conversation, even after you use the harness directly or
-switch to the other manager. Before the first choice, `cfw status` shows `[unset]`.
+switch to another manager. Before the first choice, `cfw status` shows `[unset]`.
 Herdr manages panes and projects; it is optional. No global or project
 `AGENTS.md` is generated, replaced or required.
 

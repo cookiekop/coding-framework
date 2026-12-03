@@ -1,8 +1,8 @@
 # Project workflow
 
 Enter a project folder in any existing terminal pane and run `cfw`. On first
-launch it initializes the project and selects Codex. Use `--harness agy` to
-start with Antigravity. Later launches use the harness saved in
+launch it initializes the project and selects Codex. Use `--harness agy` for
+Antigravity or `--harness grok` for Grok Build. Later launches use the harness saved in
 `.coding/project.toml` unless you pass `--harness` to switch. The launcher
 starts the native CLI at the Git root if present. In ordinary folders it uses
 the nearest ancestor with a project manifest or initializes the current folder. On first use of a harness it runs a short
