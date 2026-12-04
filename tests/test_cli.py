@@ -215,7 +215,8 @@ def test_manager_launch_and_handoff(repo, tmp_path, harness):
     assert "# Plan" not in prompt.splitlines()
     assert "Use native subagents of the active harness." in prompt
     assert ".coding/records/" in prompt
-    assert "read .coding/ and organize it" in prompt
+    assert "read every gitignored path" in prompt
+    assert "__pycache__" in prompt
     assert "Delete only files that are absolutely useless" in prompt
     assert ".tmp/archive/" in prompt
     assert "Human's requested objective:" not in prompt

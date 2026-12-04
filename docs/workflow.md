@@ -24,7 +24,7 @@ Use `cfw status` from another shell to read the latest written checkpoint
 its own conversation history. When switching harnesses, the manager checks
 the shared checkpoint against the working tree.
 
-The checkpoint stays a short handoff: the active objective, any blockers, the next action, and paths to related files. Approved choices live in `.coding/decisions/`. Living facts, evidence summaries, and audit verdicts live in `.coding/records/` as slug-named Markdown files that the manager updates in place. The establish date and updated date stay inside each record. When a session starts or resumes, the manager reads and organizes `.coding/` into that layout, then cleans the project-root `.tmp/` directory. Useful files stay in place, files that might still be useful move to `.tmp/archive/`, and only absolutely useless files are deleted.
+The checkpoint stays a short handoff: the active objective, any blockers, the next action, and paths to related files. Approved choices live in `.coding/decisions/`. Living facts, evidence summaries, and audit verdicts live in `.coding/records/` as slug-named Markdown files that the manager updates in place. The establish date and updated date stay inside each record. When a session starts or resumes, the manager reads every gitignored path and cleans it. `.coding/` is organized into that layout. Useful files stay, including caches such as `__pycache__/`, `.pytest_cache/`, `*.egg-info/`, and `.venv/`. Files that might still be useful move to `.tmp/archive/`, and only absolutely useless files are deleted.
 
 The manager plans the work and gives each specialist its role instructions
 and relevant history. When the harness isolates a worker, the manager includes
