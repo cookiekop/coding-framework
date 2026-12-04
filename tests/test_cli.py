@@ -129,6 +129,22 @@ def repo(tmp_path):
     return project
 
 
+def test_manager_prompt_keeps_required_rules_and_stays_compact():
+    prompt = manager_prompt()
+    assert len(prompt) <= 6000
+    for phrase in (
+        "read every gitignored path",
+        "__pycache__",
+        ".tmp/archive/",
+        "Delete only files that are absolutely useless",
+        ".coding/records/",
+        "Do not follow or delete a gitignored symlink",
+        "independent Test specialist",
+        "Never bypass a native approval dialog",
+    ):
+        assert phrase in prompt
+
+
 @pytest.mark.parametrize("harness,args", [("codex", ()), ("agy", ("--harness", "agy"))])
 def test_first_launch_in_plain_folder_and_nested_resume(tmp_path, harness, args):
     folder = tmp_path / "ordinary folder"
