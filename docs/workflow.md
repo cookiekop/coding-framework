@@ -2,12 +2,15 @@
 
 Enter a project folder in any existing terminal pane and run `cfw`. On first
 launch it initializes the project and selects Codex. Use `--harness agy` for
-Antigravity or `--harness grok` for Grok Build. Later launches use the harness saved in
+Antigravity, `--harness grok` for Grok Build or `--harness cursor` for Cursor Agent.
+Later launches use the harness saved in
 `.coding/project.toml` unless you pass `--harness` to switch. The launcher
 starts the native CLI at the Git root if present. In ordinary folders it uses
-the nearest ancestor with a project manifest or initializes the current folder. On first use of a harness it runs a short
-initialization turn to obtain the conversation ID, saves the ID in
-`.coding/sessions.toml`, and opens the interactive manager with the current
+the nearest ancestor with a project manifest or initializes the current folder.
+On first use, Cursor Agent creates an empty chat with `cursor-agent create-chat`.
+Other harnesses run a short initialization turn to obtain the conversation ID.
+The launcher saves the ID in
+`.coding/sessions.toml` and opens the interactive manager with the current
 [roles](../roles/) and [workflow rules](../workflow/). Enter objectives in
 that conversation. Subsequent launches resume the saved ID directly.
 

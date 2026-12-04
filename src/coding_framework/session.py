@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TypeGuard
 from uuid import UUID
 
-from .adapters import HARNESSES
+from .adapters import HARNESSES, cursor
 
 BOOTSTRAP_PROMPT = "Reply only with Ready. Do not use tools or take any other action."
 
@@ -23,6 +23,20 @@ def valid_session_id(value: object) -> TypeGuard[str]:
 def bootstrap(
     harness: str, root: Path, pin: Callable[[str], None], *, git_worktree: bool
 ) -> tuple[int, str | None]:
+    if harness == "cursor":
+        result = subprocess.run(
+            [cursor.launcher(), "create-chat"], cwd=root, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, encoding="utf-8", errors="replace",
+        )
+        if result.returncode:
+            print("cfw: cursor-agent create-chat failed.", file=sys.stderr)
+            return result.returncode, None
+        chat_id = result.stdout.strip()
+        if valid_session_id(chat_id):
+            pin(chat_id)
+            return 0, chat_id
+        return 0, None
+
     adapter = HARNESSES[harness]
     session_id = None
     diagnostic = None

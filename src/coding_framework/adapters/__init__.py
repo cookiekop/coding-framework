@@ -1,3 +1,3 @@
-from . import agy, codex, grok
+from . import agy, codex, cursor, grok
 
-HARNESSES = {"codex": codex, "agy": agy, "grok": grok}
+HARNESSES = {"codex": codex, "agy": agy, "grok": grok, "cursor": cursor}

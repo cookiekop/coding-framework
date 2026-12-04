@@ -4,7 +4,7 @@ import shutil
 import subprocess
 import sys
 
-from .adapters import HARNESSES
+from .adapters import HARNESSES, cursor
 from .instructions import manager_prompt
 from .project import Project
 from .session import bootstrap
@@ -30,8 +30,9 @@ def run(args: argparse.Namespace) -> int:
     with project.manager_lock():
         stored = project.harness()
         harness = args.harness or stored or "codex"
-        if not shutil.which(harness):
-            raise ValueError(f"{harness} is not installed or not on PATH")
+        executable = cursor.EXECUTABLE if harness == "cursor" else harness
+        if not shutil.which(executable):
+            raise ValueError(f"{executable} is not installed or not on PATH")
         prompt = manager_prompt()
         session_id = project.session_ids().get(harness)
         if session_id is None:

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from coding_framework.adapters import cursor
 from coding_framework.cli import main
 from coding_framework.instructions import manager_prompt
 from coding_framework.session import BOOTSTRAP_PROMPT
@@ -23,7 +24,7 @@ SESSION_IDS = {
     "codex": "11111111-1111-4111-8111-111111111111",
     "agy": "22222222-2222-4222-8222-222222222222",
 }
-GROK_SESSION_ID = "44444444-4444-4444-8444-444444444444"
+NATIVE_SESSION_ID = "44444444-4444-4444-8444-444444444444"
 SECOND_PROJECT_ID = "33333333-3333-4333-8333-333333333333"
 
 
@@ -497,65 +498,109 @@ def test_refuse_symlinked_state(repo, tmp_path):
 
 
 @pytest.fixture
-def grok_cli(tmp_path, monkeypatch):
+def native_cli(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    native = tmp_path / "fake_grok.py"
+    native = tmp_path / "fake_agent.py"
     native.write_text(
         "import json, sys\n"
         "from pathlib import Path\n"
         "args = sys.argv[1:]\n"
         "with Path('calls.jsonl').open('a', encoding='utf-8') as log:\n"
         "    print(json.dumps(args), file=log)\n"
-        "if args[0] == '-p':\n"
-        "    print(Path('events.jsonl').read_text())\n"
+        "if args[0] in ('-p', 'create-chat'):\n"
+        "    print(Path('output.txt').read_text())\n"
+        "    sys.exit(int(Path('exit.txt').read_text()))\n"
     )
     popen = subprocess.Popen
     which = shutil.which
+    cursor_exe = str(tmp_path / "cursor-agent.exe")
 
     def start(command, *args, **kwargs):
-        if command[0] == "grok":
+        if command[0] in ("grok", cursor_exe):
             command = [sys.executable, str(native), *command[1:]]
         return popen(command, *args, **kwargs)
 
-    monkeypatch.setattr(subprocess, "Popen", start)
-    monkeypatch.setattr(shutil, "which", lambda name: str(native) if name == "grok" else which(name))
+    def locate(name):
+        if name == "cursor-agent":
+            return cursor_exe
+        return str(native) if name == "grok" else which(name)
 
-    def invoke(*args, events=()):
-        (tmp_path / "events.jsonl").write_text("\n".join(map(json.dumps, events)))
+    monkeypatch.setattr(subprocess, "Popen", start)
+    monkeypatch.setattr(shutil, "which", locate)
+
+    def invoke(*args, output="", status=0):
+        (tmp_path / "output.txt").write_text(output)
+        (tmp_path / "exit.txt").write_text(str(status))
         monkeypatch.setattr(sys, "argv", ["cfw", *args])
         return main()
 
     return invoke
 
 
-def test_grok_launch_resume_and_status(grok_cli, tmp_path, capsys):
-    events = [
-        {"type": "system", "subtype": "init", "session_id": GROK_SESSION_ID},
-        {"type": "result", "subtype": "success", "is_error": False, "result": "Ready."},
+@pytest.mark.parametrize("harness", ["grok", "cursor"])
+def test_native_launch_resume_and_status(native_cli, tmp_path, capsys, harness):
+    if harness == "cursor":
+        output = NATIVE_SESSION_ID
+        bootstrap_args = ["create-chat"]
+    else:
+        events = [
+            {"type": "system", "subtype": "init", "session_id": NATIVE_SESSION_ID},
+            {"type": "result", "subtype": "success", "is_error": False, "result": "Ready."},
+        ]
+        output = "\n".join(map(json.dumps, events))
+        bootstrap_args = ["-p", BOOTSTRAP_PROMPT, "--output-format", "stream-json"]
+
+    assert native_cli("--harness", harness, output=output) == 0
+    assert native_cli() == 0
+    assert native_cli("status") == 0
+    assert f"[{harness}]" in capsys.readouterr().out
+    assert session_pins(tmp_path) == {harness: NATIVE_SESSION_ID}
+    resume = ["--resume", NATIVE_SESSION_ID, manager_prompt()]
+    assert calls(tmp_path / "calls.jsonl") == [bootstrap_args, resume, resume]
+
+
+@pytest.mark.parametrize("output,status", [("invalid", 0), (NATIVE_SESSION_ID, 23)])
+def test_failed_cursor_create_chat_preserves_project(native_cli, tmp_path, output, status):
+    assert native_cli("--harness", "cursor", output=output, status=status) == (status or 1)
+    assert calls(tmp_path / "calls.jsonl") == [["create-chat"]]
+    assert not (tmp_path / ".coding/sessions.toml").exists()
+    assert (tmp_path / ".coding/project.toml").read_text() == ""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Cursor's Windows batch installation")
+def test_cursor_windows_bundle_preserves_prompt_argument(tmp_path, monkeypatch):
+    shim = tmp_path / "cursor-agent.cmd"
+    bundle = tmp_path / "versions/2026.12.02-abc123"
+    staged = bundle.with_suffix(".new")
+    staged.mkdir(parents=True)
+    shim.write_text(
+        f'@echo off\nif not "%1"=="--version" exit /b 42\n'
+        f'ren "%~dp0versions\\{staged.name}" "{bundle.name}" || exit /b 1\n'
+        f'echo {bundle.name}\n'
+    )
+    node, entry = bundle / "node.exe", bundle / "index.js"
+    (staged / node.name).touch()
+    (staged / entry.name).touch()
+    monkeypatch.setattr(shutil, "which", lambda name: str(shim))
+    prompt = 'Line one\n"quoted" & (next) | %PATH% !'
+    assert cursor.resume_command(NATIVE_SESSION_ID, prompt) == [
+        str(node), str(entry), "--resume", NATIVE_SESSION_ID, prompt,
     ]
-    assert grok_cli("--harness", "grok", events=events) == 0
-    assert grok_cli() == 0
-    assert grok_cli("status") == 0
-    assert "[grok]" in capsys.readouterr().out
-    assert session_pins(tmp_path) == {"grok": GROK_SESSION_ID}
-    commands = calls(tmp_path / "calls.jsonl")
-    resume = ["--resume", GROK_SESSION_ID, manager_prompt()]
-    assert commands == [["-p", BOOTSTRAP_PROMPT, "--output-format", "stream-json"], resume, resume]
 
 
 @pytest.mark.parametrize(
     "events,pinned",
     [
-        ([{"type": "user", "session_id": GROK_SESSION_ID}], False),
+        ([{"type": "user", "session_id": NATIVE_SESSION_ID}], False),
         ([{"type": "system", "subtype": "init", "session_id": "invalid"}], False),
         ([
-            {"type": "system", "subtype": "init", "session_id": GROK_SESSION_ID},
+            {"type": "system", "subtype": "init", "session_id": NATIVE_SESSION_ID},
             {"type": "result", "subtype": "error_during_execution", "is_error": True},
         ], True),
     ],
 )
-def test_failed_grok_bootstrap_stops_before_interactive_launch(grok_cli, tmp_path, events, pinned):
-    assert grok_cli("--harness", "grok", events=events) == 1
+def test_failed_grok_bootstrap_stops_before_interactive_launch(native_cli, tmp_path, events, pinned):
+    assert native_cli("--harness", "grok", output="\n".join(map(json.dumps, events))) == 1
     assert len(calls(tmp_path / "calls.jsonl")) == 1
     assert (tmp_path / ".coding/sessions.toml").exists() == pinned
     assert (tmp_path / ".coding/project.toml").read_text() == ""

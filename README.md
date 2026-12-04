@@ -28,7 +28,8 @@ creates a hard link on the same volume. Run `cfw --help` after installation.
 Each installed launcher invocation attempts a fast-forward pull from `origin/main`
 and continues with the local checkout if the update fails. Authenticate
 your chosen CLI before starting a manager. For Grok Build, install the native
-`grok` CLI and sign in with an account that has Grok Build access.
+`grok` CLI and sign in with an account that has Grok Build access. For Cursor,
+install Cursor Agent and make `cursor-agent` available on PATH.
 
 Run `cfw uninstall` from any directory on Windows, macOS, or Linux to
 remove the installation checkout and its executable links.
@@ -39,6 +40,7 @@ cfw                   # start Codex in a new project
 cfw --harness codex   # select Codex explicitly
 cfw --harness agy     # switch to the project's Antigravity manager
 cfw --harness grok    # switch to the project's Grok Build manager
+cfw --harness cursor  # switch to the project's Cursor Agent manager
 cfw                   # return to the last selected manager
 cfw status            # read the checkpoint from another pane
 ```
