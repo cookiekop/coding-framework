@@ -60,9 +60,10 @@ Herdr manages panes and projects; it is optional. No global or project
 
 The project stores the selected harness in `.coding/project.toml`, manager
 conversation IDs in `.coding/sessions.toml`, the shared handoff in
-`.coding/checkpoint.md`, and approved design or interface decisions in
-`.coding/decisions/`. One manager can run at a time per ordinary project folder or
-across a Git repository and its linked worktrees.
+`.coding/checkpoint.md`, approved design or interface decisions in
+`.coding/decisions/`, and living factual records in `.coding/records/`.
+One manager can run at a time per ordinary project folder or across a Git
+repository and its linked worktrees.
 
 The shared [roles](roles/) and [workflow](docs/workflow.md) define the approval,
 audit and commit rules. Those are instructions to agents, not a Git or filesystem

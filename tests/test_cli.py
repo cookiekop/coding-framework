@@ -214,6 +214,10 @@ def test_manager_launch_and_handoff(repo, tmp_path, harness):
             assert f"# {name.title()}\n{body}" in prompt
     assert "# Plan" not in prompt.splitlines()
     assert "Use native subagents of the active harness." in prompt
+    assert ".coding/records/" in prompt
+    assert "read .coding/ and organize it" in prompt
+    assert "Delete only files that are absolutely useless" in prompt
+    assert ".tmp/archive/" in prompt
     assert "Human's requested objective:" not in prompt
     assert (repo / "AGENTS.md").read_text() == "project rules"
     assert (repo / ".coding/project.toml").read_text() == f'harness = "{harness}"\n'
