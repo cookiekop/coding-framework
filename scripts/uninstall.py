@@ -7,6 +7,11 @@ import stat
 import subprocess
 import sys
 
+src_dir = str(Path(__file__).resolve().parents[1] / "src")
+if src_dir not in sys.path:
+    sys.path.insert(0, src_dir)
+
+from coding_framework.herdr import unlink_herdr_config
 from install import BIN, REPO, ROOT, is_launcher_link, link_directories
 
 
@@ -36,6 +41,7 @@ def uninstall():
         link = directory / launcher.name
         if is_launcher_link(link, launcher):
             link.unlink()
+    unlink_herdr_config(ROOT)
     if ROOT.exists():
         shutil.rmtree(ROOT, onerror=retry_readonly)
     print("cfw uninstalled.")

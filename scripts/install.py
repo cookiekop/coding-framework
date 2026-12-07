@@ -75,6 +75,12 @@ def install():
         launcher.write_text('#!/bin/sh\nexec uv run --no-project --python 3.11 --script "$HOME/.coding/scripts/launch.py" "$@"\n')
         launcher.chmod(0o755)
     link = link_launcher(launcher)
+    src_dir = str(ROOT / "src")
+    if src_dir not in sys.path:
+        sys.path.insert(0, src_dir)
+    from coding_framework import herdr
+
+    herdr.ensure_herdr(ROOT, update=False)
     print(f"Installed {link}. Run cfw --help.")
 
 

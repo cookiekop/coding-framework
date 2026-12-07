@@ -19,20 +19,26 @@ On Windows, run this in PowerShell:
 Invoke-RestMethod https://raw.githubusercontent.com/cookiekop/coding-framework/main/scripts/install.ps1 | Invoke-Expression
 ```
 
-The installer clones the framework into `~/.coding` and symlinks its launcher
-into a standard directory already on PATH. On Linux and macOS it tries
-`~/.local/bin`, `~/bin`, and `/usr/local/bin`, plus `/opt/homebrew/bin` on macOS.
-On Windows it tries `Microsoft\WinGet\Links` and `Microsoft\WindowsApps`
-under `%LOCALAPPDATA%`. When Windows denies symlink privileges, the installer
-creates a hard link on the same volume. Run `cfw --help` after installation.
-Each installed launcher invocation attempts a fast-forward pull from `origin/main`
-and continues with the local checkout if the update fails. Authenticate
-your chosen CLI before starting a manager. For Grok Build, install the native
-`grok` CLI and sign in with an account that has Grok Build access. For Cursor,
-install Cursor Agent and make `cursor-agent` available on PATH.
+The installer clones the framework into `~/.coding`, symlinks its launcher
+into a standard directory already on PATH, installs Herdr if missing, and links
+`scripts/herdr/config.toml` (minimal tmux-like keybindings) to Herdr's config
+path, backing up any existing config file first. On Linux and macOS the launcher
+link tries `~/.local/bin`, `~/bin`, and `/usr/local/bin`, plus `/opt/homebrew/bin`
+on macOS. On Windows it tries `Microsoft\WinGet\Links` and
+`Microsoft\WindowsApps` under `%LOCALAPPDATA%`. When Windows denies symlink
+privileges, the installer creates a hard link on the same volume. Run
+`cfw --help` after installation. Each installed launcher invocation attempts a
+fast-forward pull from `origin/main`, checks Herdr installation and config, and
+runs `herdr update` (plain update without `--handoff`, safe inside Herdr while
+leaving running servers and panes alive), continuing with a warning if an update
+fails. Authenticate your chosen CLI before starting a manager. For Grok Build,
+install the native `grok` CLI and sign in with an account that has Grok Build
+access. For Cursor, install Cursor Agent and make `cursor-agent` available on
+PATH.
 
 Run `cfw uninstall` from any directory on Windows, macOS, or Linux to
-remove the installation checkout and its executable links.
+remove the `~/.coding` checkout, `cfw` launcher links, and the Herdr config link
+if it points into `~/.coding` (leaving Herdr and any config backups intact).
 
 ```sh
 cd path/to/project
