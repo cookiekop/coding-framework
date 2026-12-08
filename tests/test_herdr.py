@@ -520,52 +520,44 @@ def test_launch_script_herdr_update_stderr_reload_and_skip_cases(tmp_path):
             timeout=20,
         )
 
-    # 1. --help and -h skip Herdr check/update completely
+    def assert_herdr_untouched() -> None:
+        assert not herdr_log.exists()
+        assert not config_dest.exists()
+
+    # 1. --help and -h skip Herdr completely
     for flag in ("--help", "-h"):
         res = run_launch(flag)
         assert res.returncode == 0
         assert "usage: cfw" in res.stdout
-        assert not herdr_log.exists()
-        assert not config_dest.exists()
+        assert_herdr_untouched()
 
-    # 2. First `cfw status` links config, reloads config, runs plain `herdr update`, keeps stdout clean
+    # 2. First `cfw status` keeps Herdr untouched
     res = run_launch("status")
     assert res.returncode == 0
     assert f"{project} [unset]" in res.stdout
-    assert "herdr update stdout" not in res.stdout
-    assert "herdr update stdout" in res.stderr
-    assert config_dest.is_symlink()
-    assert config_dest.resolve() == (installed / "scripts" / "herdr" / "config.toml").resolve()
-    recorded = [json.loads(line) for line in herdr_log.read_text(encoding="utf-8").splitlines()]
-    assert recorded == [["server", "reload-config"], ["update"]]
+    assert_herdr_untouched()
 
-    # 3. Second `cfw status` with no git change only runs `herdr update`
-    herdr_log.unlink()
+    # 3. Second `cfw status` with no git change still leaves Herdr alone
     res = run_launch("status")
     assert res.returncode == 0
-    recorded = [json.loads(line) for line in herdr_log.read_text(encoding="utf-8").splitlines()]
-    assert recorded == [["update"]]
+    assert_herdr_untouched()
 
-    # 4. New commit on origin advances HEAD -> triggers reload-config + update
-    herdr_log.unlink()
+    # 4. New commit on origin advances HEAD, but the launcher still does not touch Herdr
     (work / "README_CHANGE.txt").write_text("updated\n", encoding="utf-8")
     _git(work, "add", "README_CHANGE.txt")
     _git(work, "commit", "-m", "update")
     _git(work, "push", str(bare), "main")
     res = run_launch("status")
     assert res.returncode == 0
-    recorded = [json.loads(line) for line in herdr_log.read_text(encoding="utf-8").splitlines()]
-    assert recorded == [["server", "reload-config"], ["update"]]
+    assert_herdr_untouched()
 
-    # 5. Soft-fail on Herdr update error warns to stderr without blocking `cfw status`
-    herdr_log.unlink()
+    # 5. Soft-fail sentinel stays unused because the launcher no longer calls Herdr
     res = run_launch("status", extra_env={"FAKE_HERDR_FAIL_UPDATE": "1"})
     assert res.returncode == 0
     assert f"{project} [unset]" in res.stdout
-    assert "Herdr check/update failed, continuing" in res.stderr
+    assert_herdr_untouched()
 
-    # 6. `uninstall` skips both git pull and Herdr check/update
-    herdr_log.unlink()
+    # 6. `uninstall` skips git pull and also leaves Herdr untouched
     (work / "UNPULLED.txt").write_text("later\n", encoding="utf-8")
     _git(work, "add", "UNPULLED.txt")
     _git(work, "commit", "-m", "later")
@@ -578,7 +570,7 @@ def test_launch_script_herdr_update_stderr_reload_and_skip_cases(tmp_path):
     res = run_launch("uninstall")
     assert res.returncode == 0
     assert "stub-uninstall" in res.stdout
-    assert not herdr_log.exists()
+    assert_herdr_untouched()
     assert _git(installed, "rev-parse", "HEAD") == head_before
 
 

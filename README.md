@@ -28,9 +28,7 @@ on macOS. On Windows it tries `Microsoft\WinGet\Links` and
 `Microsoft\WindowsApps` under `%LOCALAPPDATA%`. When Windows denies symlink
 privileges, the installer creates a hard link on the same volume. Run
 `cfw --help` after installation. Each installed launcher invocation attempts a
-fast-forward pull from `origin/main`, checks Herdr installation and config, and
-runs `herdr update` (plain update without `--handoff`, safe inside Herdr while
-leaving running servers and panes alive), continuing with a warning if an update
+fast-forward pull from `origin/main`, continuing with a warning if an update
 fails. Authenticate your chosen CLI before starting a manager. For Grok Build,
 install the native `grok` CLI and sign in with an account that has Grok Build
 access. For Cursor, install Cursor Agent and make `cursor-agent` available on
