@@ -140,7 +140,8 @@ def test_manager_prompt_keeps_required_rules_and_stays_compact():
         ".coding/records/",
         "Do not follow or delete a gitignored symlink",
         "independent Test specialist",
-        "Never bypass a native approval dialog",
+        "propose only; implement only after explicit human approval",
+        "Never bypass native approval",
     ):
         assert phrase in prompt
 
