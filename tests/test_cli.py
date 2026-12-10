@@ -142,6 +142,7 @@ def test_manager_prompt_keeps_required_rules_and_stays_compact():
         "independent Test specialist",
         "propose only; implement only after explicit human approval",
         "Never bypass native approval",
+        "While background tasks run, report progress regularly to the human; clean them up when finished",
     ):
         assert phrase in prompt
 
