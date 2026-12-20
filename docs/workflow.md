@@ -10,6 +10,11 @@ the nearest ancestor with a project manifest or initializes the current folder.
 On first use, Cursor Agent creates an empty chat with `cursor-agent create-chat`.
 Antigravity and Grok run a short initialization turn to obtain the conversation ID.
 Codex opens interactively with a unique launch ID above the manager prompt.
+On Linux, CFW passes `--no-alt-screen` on launch and resume. This keeps
+output in terminal scrollback and shows local Markdown link destinations,
+which helps Ovis Chat match the conversation. The shared Codex server stays enabled.
+If Ovis cannot identify the initial manager reply, enter your first objective
+in the terminal and check Chat again after Codex replies.
 CFW checks the local Codex database (`state_5.sqlite` under `CODEX_HOME` or
 `~/.codex`) read-only. It saves a Codex ID only when one CLI or VS Code
 thread matches the launch marker and project directory. If metadata is

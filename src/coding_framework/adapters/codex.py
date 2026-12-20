@@ -7,6 +7,8 @@ import sys
 
 
 def _executable() -> list[str]:
+    if sys.platform == "linux":
+        return ["codex", "--no-alt-screen"]
     if sys.platform != "win32":
         return ["codex"]
     command = shutil.which("codex")

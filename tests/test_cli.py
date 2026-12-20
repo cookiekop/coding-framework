@@ -67,6 +67,8 @@ harness = Path(sys.argv[0]).name
 args = sys.argv[1:]
 with Path({str(log)!r}).open("a") as stream:
     stream.write(json.dumps([harness, str(Path.cwd()), args]) + "\\n")
+if harness == "codex" and args[:1] == ["--no-alt-screen"]:
+    args = args[1:]
 bootstrap = harness == "codex" and args[:1] != ["resume"]
 if bootstrap or "--print" in args:
     failure = os.environ.get("CFW_TEST_BOOTSTRAP_FAILURE")
@@ -108,9 +110,9 @@ def assert_bootstrap(call, harness, repo):
     name, cwd, args = call
     assert (name, cwd) == (harness, str(repo))
     if harness == "codex":
-        assert len(args) == 1
-        assert args[0].startswith("CFW launch ID ")
-        assert args[0].endswith("\n\n" + manager_prompt())
+        assert args[:-1] == (["--no-alt-screen"] if sys.platform == "linux" else [])
+        assert args[-1].startswith("CFW launch ID ")
+        assert args[-1].endswith("\n\n" + manager_prompt())
         return
     else:
         assert "--print" in args
@@ -122,6 +124,8 @@ def assert_resume(call, harness, repo, session_id):
     name, cwd, args = call
     assert (name, cwd) == (harness, str(repo))
     expected = ["resume", session_id] if harness == "codex" else ["--conversation", session_id, "-i"]
+    if harness == "codex" and sys.platform == "linux":
+        expected.insert(0, "--no-alt-screen")
     assert args[:-1] == expected
     return args[-1]
 
@@ -229,7 +233,7 @@ def test_manager_launch_and_handoff(repo, tmp_path, harness):
     assert run.returncode == 17
     bootstrap, *extra = calls(log)
     assert_bootstrap(bootstrap, harness, repo)
-    prompt = bootstrap[2][0] if harness == "codex" else assert_resume(extra[0], harness, repo, SESSION_IDS[harness])
+    prompt = bootstrap[2][-1] if harness == "codex" else assert_resume(extra[0], harness, repo, SESSION_IDS[harness])
     assert session_pins(repo) == {harness: SESSION_IDS[harness]}
     for folder, names in (
         ("roles", ("manager", "test", "interface", "implementation")),
