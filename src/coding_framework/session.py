@@ -1,12 +1,13 @@
 import json
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypeGuard
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from .adapters import HARNESSES, cursor
+from .adapters import agy, codex, cursor, grok
 
 BOOTSTRAP_PROMPT = "Reply only with Ready. Do not use tools or take any other action."
 
@@ -37,7 +38,7 @@ def bootstrap(
             return 0, chat_id
         return 0, None
 
-    adapter = HARNESSES[harness]
+    adapter = {"agy": agy, "grok": grok}[harness]
     session_id = None
     diagnostic = None
     failed = False
@@ -79,3 +80,31 @@ def bootstrap(
             print(f"Retry the pinned session with cfw --harness {harness}.", file=sys.stderr)
         return returncode or 1, session_id
     return 0, session_id
+
+
+def start_codex(root: Path, prompt: str, pin: Callable[[str], None]) -> int:
+    marker = f"CFW launch ID {uuid4()}"
+    with subprocess.Popen(codex.start_command(marker, prompt), cwd=root) as process:
+        try:
+            while True:
+                finished = process.poll() is not None
+                try:
+                    candidate = codex.interactive_id(root, marker)
+                except sqlite3.Error as error:
+                    if finished:
+                        raise ValueError(f"cannot read Codex session metadata: {error}") from error
+                    candidate = None
+                if valid_session_id(candidate):
+                    pin(candidate)
+                    return process.wait()
+                if finished:
+                    print("cfw: no unique interactive Codex session found. Session ID unchanged.", file=sys.stderr)
+                    return process.returncode or 1
+                try:
+                    process.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    pass
+        except BaseException:
+            if process.poll() is None:
+                process.terminate()
+            raise

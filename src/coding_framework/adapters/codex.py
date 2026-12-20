@@ -1,3 +1,6 @@
+from contextlib import closing
+import os
+import sqlite3
 from pathlib import Path
 import shutil
 import sys
@@ -19,28 +22,25 @@ def _executable() -> list[str]:
     return [command]
 
 
-def bootstrap_command(prompt: str, *, git_worktree: bool) -> list[str]:
-    flags = [] if git_worktree else ["--skip-git-repo-check"]
-    return [*_executable(), "exec", "--json", *flags, prompt]
-
-
 def resume_command(session_id: str, prompt: str) -> list[str]:
     return [*_executable(), "resume", session_id, prompt]
 
 
-def session_id(event: dict) -> object:
-    if event.get("type") == "thread.started":
-        return event.get("thread_id")
+def start_command(marker: str, prompt: str) -> list[str]:
+    return [*_executable(), f"{marker}\n\n{prompt}"]
+
+
+def interactive_id(root: Path, marker: str) -> str | None:
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    database = home / "state_5.sqlite"
+    if not database.is_file():
+        return None
+    with closing(sqlite3.connect(database.absolute().as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
+        rows = db.execute(
+            "SELECT id, cwd FROM threads WHERE source IN ('cli', 'vscode') "
+            "AND instr(first_user_message, ?) = 1 LIMIT 2",
+            (marker + "\n",),
+        ).fetchall()
+    if len(rows) == 1 and Path(rows[0][1]) == root:
+        return rows[0][0]
     return None
-
-
-def bootstrap_error(event: dict) -> tuple[bool, str | None]:
-    event_type = event.get("type")
-    if event_type == "turn.failed":
-        error = event.get("error")
-        message = error.get("message") if isinstance(error, dict) else None
-        return True, message if isinstance(message, str) else None
-    if event_type == "error":
-        message = event.get("message")
-        return False, message if isinstance(message, str) else None
-    return False, None

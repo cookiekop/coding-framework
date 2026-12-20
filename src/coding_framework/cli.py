@@ -7,7 +7,7 @@ import sys
 from .adapters import HARNESSES, cursor
 from .instructions import manager_prompt
 from .project import Project
-from .session import bootstrap
+from .session import bootstrap, start_codex
 
 
 def run(args: argparse.Namespace) -> int:
@@ -35,6 +35,13 @@ def run(args: argparse.Namespace) -> int:
             raise ValueError(f"{executable} is not installed or not on PATH")
         prompt = manager_prompt()
         session_id = project.session_ids().get(harness)
+        if harness == "codex" and session_id is None:
+            def pin_codex(value: str) -> None:
+                project.pin_session("codex", value)
+                if stored != "codex":
+                    project.set_harness("codex")
+
+            return start_codex(project.root, prompt, pin_codex)
         if session_id is None:
             returncode, session_id = bootstrap(
                 harness, project.root, lambda value: project.pin_session(harness, value),

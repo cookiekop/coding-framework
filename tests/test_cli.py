@@ -32,7 +32,7 @@ def invoke(directory, *args, **env):
     return subprocess.run(
         [CLI, *args],
         cwd=directory,
-        env={**os.environ, **env},
+        env={**os.environ, "CODEX_HOME": str(Path(env.get("PATH", ".")) / "codex-home"), **env},
         capture_output=True,
         text=True,
         timeout=10,
@@ -67,24 +67,31 @@ harness = Path(sys.argv[0]).name
 args = sys.argv[1:]
 with Path({str(log)!r}).open("a") as stream:
     stream.write(json.dumps([harness, str(Path.cwd()), args]) + "\\n")
-bootstrap = args[:1] == ["exec"] if harness == "codex" else "--print" in args
-if bootstrap:
+bootstrap = harness == "codex" and args[:1] != ["resume"]
+if bootstrap or "--print" in args:
     failure = os.environ.get("CFW_TEST_BOOTSTRAP_FAILURE")
     if failure == "before_id":
-        print("bootstrap failed", file=sys.stderr)
         sys.exit(24)
     if failure == "missing_id":
         sys.exit(0)
     session_id = os.environ.get("CFW_TEST_SESSION_ID", {SESSION_IDS!r}[harness])
-    event = (
-        {{"type": "thread.started", "thread_id": session_id}} if harness == "codex"
-        else {{"event": "init", "conversation_id": session_id, "init": {{}}}}
-    )
-    print(json.dumps(event), flush=True)
+    if bootstrap:
+        import sqlite3
+        home = Path(os.environ["CODEX_HOME"])
+        home.mkdir(exist_ok=True)
+        with sqlite3.connect(home / "state_5.sqlite") as db:
+            db.execute("CREATE TABLE IF NOT EXISTS threads(id, cwd, source, first_user_message)")
+            rows = [(session_id, str(Path.cwd()), "vscode", args[0]),
+                    ("{SECOND_PROJECT_ID}", str(Path.cwd()), "cli", "other prompt")]
+            if failure == "ambiguous":
+                rows.append(("{SECOND_PROJECT_ID}", str(Path.cwd()), "cli", args[0]))
+            db.executemany("INSERT INTO threads VALUES (?, ?, ?, ?)", rows)
+    else:
+        print(json.dumps({{"event": "init", "conversation_id": session_id, "init": {{}}}}))
     if failure == "after_id":
         sys.exit(24)
-else:
-    if os.environ.get("CFW_TEST_RESUME_FAILURE"):
+if bootstrap or "--print" not in args:
+    if not bootstrap and os.environ.get("CFW_TEST_RESUME_FAILURE"):
         print("conversation not found", file=sys.stderr)
         sys.exit(25)
     if {bool(message)!r}:
@@ -101,8 +108,10 @@ def assert_bootstrap(call, harness, repo):
     name, cwd, args = call
     assert (name, cwd) == (harness, str(repo))
     if harness == "codex":
-        assert args[0] == "exec"
-        assert "--json" in args
+        assert len(args) == 1
+        assert args[0].startswith("CFW launch ID ")
+        assert args[0].endswith("\n\n" + manager_prompt())
+        return
     else:
         assert "--print" in args
         assert args[args.index("--output-format") + 1] == "stream-json"
@@ -160,10 +169,10 @@ def test_first_launch_in_plain_folder_and_nested_resume(tmp_path, harness, args)
     assert not (folder / ".coding").exists()
     assert invoke(folder, *args, PATH=path).returncode == 0
     assert invoke(nested, PATH=path).returncode == 0
-    bootstrap, resume, reuse = calls(log)
+    bootstrap, *middle, reuse = calls(log)
+    resume = reuse if harness == "codex" else middle[0]
     assert_bootstrap(bootstrap, harness, folder)
-    if harness == "codex":
-        assert "--skip-git-repo-check" in bootstrap[2]
+    assert len(middle) == int(harness != "codex")
     assert_resume(resume, harness, folder, SESSION_IDS[harness])
     assert reuse == resume
     assert not (folder / ".git").exists()
@@ -218,9 +227,9 @@ def test_manager_launch_and_handoff(repo, tmp_path, harness):
 
     run = invoke(nested, "--harness", harness, PATH=path)
     assert run.returncode == 17
-    bootstrap, resume = calls(log)
+    bootstrap, *extra = calls(log)
     assert_bootstrap(bootstrap, harness, repo)
-    prompt = assert_resume(resume, harness, repo, SESSION_IDS[harness])
+    prompt = bootstrap[2][0] if harness == "codex" else assert_resume(extra[0], harness, repo, SESSION_IDS[harness])
     assert session_pins(repo) == {harness: SESSION_IDS[harness]}
     for folder, names in (
         ("roles", ("manager", "test", "interface", "implementation")),
@@ -231,7 +240,7 @@ def test_manager_launch_and_handoff(repo, tmp_path, harness):
             assert body
             assert f"# {name.title()}\n{body}" in prompt
     assert "# Plan" not in prompt.splitlines()
-    assert "Use native subagents of the active harness." in prompt
+    assert "Use native subagents." in prompt
     assert ".coding/records/" in prompt
     assert "read every gitignored path" in prompt
     assert "__pycache__" in prompt
@@ -248,7 +257,8 @@ def test_manager_launch_and_handoff(repo, tmp_path, harness):
 
     reuse = invoke(nested, PATH=path)
     assert reuse.returncode == 17
-    assert calls(log) == [bootstrap, resume, resume]
+    assert len(calls(log)) == (2 if harness == "codex" else 3)
+    assert assert_resume(calls(log)[-1], harness, repo, SESSION_IDS[harness]) == manager_prompt()
 
 
 def test_switch_harness_updates_manifest_and_preserves_checkpoint(repo, tmp_path):
@@ -287,12 +297,11 @@ def test_switch_harness_updates_manifest_and_preserves_checkpoint(repo, tmp_path
     assert (repo / ".coding/project.toml").read_text() == 'harness = "codex"\n'
     assert (repo / ".coding/checkpoint.md").read_text() == "In progress handoff"
 
-    codex_bootstrap, codex_resume, agy_bootstrap, agy_resume, agy_reuse, codex_reuse = calls(log)
+    codex_bootstrap, agy_bootstrap, agy_resume, agy_reuse, codex_reuse = calls(log)
     assert_bootstrap(codex_bootstrap, "codex", repo)
     assert_bootstrap(agy_bootstrap, "agy", repo)
-    assert_resume(codex_resume, "codex", repo, SESSION_IDS["codex"])
+    assert_resume(codex_reuse, "codex", repo, SESSION_IDS["codex"])
     assert_resume(agy_resume, "agy", repo, SESSION_IDS["agy"])
-    assert codex_reuse == codex_resume
     assert agy_reuse == agy_resume
     assert session_pins(repo) == SESSION_IDS
 
@@ -309,16 +318,15 @@ def test_projects_pin_separate_sessions(repo, tmp_path):
         assert session_pins(project) == {"codex": session_id}
 
     assert invoke(repo, PATH=path).returncode == 0
-    first_bootstrap, first_resume, second_bootstrap, second_resume, first_reuse = calls(log)
+    first_bootstrap, second_bootstrap, first_reuse = calls(log)
     assert_bootstrap(first_bootstrap, "codex", repo)
-    assert_resume(first_resume, "codex", repo, SESSION_IDS["codex"])
+    assert_resume(first_reuse, "codex", repo, SESSION_IDS["codex"])
     assert_bootstrap(second_bootstrap, "codex", second_repo)
-    assert_resume(second_resume, "codex", second_repo, SECOND_PROJECT_ID)
-    assert first_reuse == first_resume
+    assert first_bootstrap[2] != second_bootstrap[2]
 
 
-@pytest.mark.parametrize("failure", ["before_id", "missing_id", "invalid_id", "after_id"])
-def test_failed_bootstrap_does_not_launch_interactive(repo, tmp_path, failure):
+@pytest.mark.parametrize("failure", ["before_id", "missing_id", "invalid_id", "ambiguous", "after_id"])
+def test_codex_first_launch_failure_preserves_only_verified_id(repo, tmp_path, failure):
     log = tmp_path / "calls.jsonl"
     path = make_path(tmp_path / "bin", codex=fake_harness(log))
     assert invoke(repo, "init", PATH=path).returncode == 0
@@ -354,10 +362,22 @@ def test_missing_native_conversation_keeps_existing_pin(repo, tmp_path, harness)
     assert "conversation not found" in missing.stderr
     assert session_pins(repo) == {harness: SESSION_IDS[harness]}
     assert invoke(repo, PATH=path).returncode == 0
-    bootstrap, resume, failed_resume, recovered_resume = calls(log)
+    bootstrap, *middle, failed_resume, recovered_resume = calls(log)
     assert_bootstrap(bootstrap, harness, repo)
-    assert_resume(resume, harness, repo, SESSION_IDS[harness])
-    assert failed_resume == recovered_resume == resume
+    assert_resume(failed_resume, harness, repo, SESSION_IDS[harness])
+    assert failed_resume == recovered_resume
+    assert middle == ([] if harness == "codex" else [failed_resume])
+
+
+def test_existing_codex_pin_resumes_without_metadata(repo, tmp_path):
+    log = tmp_path / "calls.jsonl"
+    path = make_path(tmp_path / "bin", codex=fake_harness(log))
+    assert invoke(repo, "init", PATH=path).returncode == 0
+    (repo / ".coding/sessions.toml").write_text(f'codex = "{SECOND_PROJECT_ID}"\n')
+    assert invoke(repo, PATH=path).returncode == 0
+    (resume,) = calls(log)
+    assert_resume(resume, "codex", repo, SECOND_PROJECT_ID)
+    assert session_pins(repo) == {"codex": SECOND_PROJECT_ID}
 
 
 def test_legacy_manifest_works_on_bare_cfw(repo, tmp_path):
@@ -444,7 +464,7 @@ def test_exclusive_session_cross_harness_preserves_manifest(repo, tmp_path):
         blocked_bare = invoke(repo, PATH=path)
         assert blocked_bare.returncode == 1
         assert "already active" in blocked_bare.stderr
-        assert len(calls(log)) == 2
+        assert len(calls(log)) == 1
         assert session_pins(repo) == {"codex": SESSION_IDS["codex"]}
 
     after_unlock = invoke(repo, "--harness", "agy", PATH=path)

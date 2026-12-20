@@ -8,11 +8,23 @@ Later launches use the harness saved in
 starts the native CLI at the Git root if present. In ordinary folders it uses
 the nearest ancestor with a project manifest or initializes the current folder.
 On first use, Cursor Agent creates an empty chat with `cursor-agent create-chat`.
-Other harnesses run a short initialization turn to obtain the conversation ID.
+Antigravity and Grok run a short initialization turn to obtain the conversation ID.
+Codex opens interactively with a unique launch ID above the manager prompt.
+CFW checks the local Codex database (`state_5.sqlite` under `CODEX_HOME` or
+`~/.codex`) read-only. It saves a Codex ID only when one CLI or VS Code
+thread matches the launch marker and project directory. If metadata is
+missing or ambiguous at exit, check the error before starting another session.
 The launcher saves the ID in
 `.coding/sessions.toml` and opens the interactive manager with the current
 [roles](../roles/) and [workflow rules](../workflow/). Enter objectives in
 that conversation. Subsequent launches resume the saved ID directly.
+
+Older Codex conversations created through `codex exec` still resume by ID,
+but Ovis Chat may not recognize them. To switch, close the manager, save the
+old Codex ID privately, remove only the `codex` line from `.coding/sessions.toml`,
+then run `cfw --harness codex`. This starts a separate conversation with the
+project checkpoint available. To return to the old history, close the manager
+and restore the saved ID.
 
 If the native harness reports that a saved conversation is unavailable,
 `cfw` keeps its ID so you can retry after restoring access. If you deleted
