@@ -15,11 +15,11 @@ session once Pi writes its JSONL session file; subsequent launches resume it
 with `pi --session <id> -- <prompt>`. Stock Pi has no built-in native
 delegation unless an extension provides it.
 Codex opens interactively with a unique launch ID above the manager prompt.
-On Linux, CFW passes `--no-alt-screen` on launch and resume. This keeps
-output in terminal scrollback and shows local Markdown link destinations,
-which helps Ovis Chat match the conversation. The shared Codex server stays enabled.
-If Ovis cannot identify the initial manager reply, enter your first objective
-in the terminal and check Chat again after Codex replies.
+CFW passes `--no-daemon` on Codex launch and resume so each pane's Codex
+process holds its own rollout file descriptor directly for deterministic Ovis
+Chat matching from the first turn. This restores Codex's normal full-screen
+TUI; if a pane's PTY is killed mid-turn, no background daemon continues the
+reply.
 CFW checks the local Codex database (`state_5.sqlite` under `CODEX_HOME` or
 `~/.codex`) read-only. It saves a Codex ID only when one CLI or VS Code
 thread matches the launch marker and project directory. If metadata is

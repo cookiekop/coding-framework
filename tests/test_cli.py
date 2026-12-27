@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from coding_framework.adapters import cursor, pi
+from coding_framework.adapters import codex, cursor, pi
 from coding_framework.cli import main
 from coding_framework.instructions import manager_prompt
 from coding_framework.session import BOOTSTRAP_PROMPT, valid_session_id
@@ -74,7 +74,7 @@ harness = Path(sys.argv[0]).name
 args = sys.argv[1:]
 with Path({str(log)!r}).open("a") as stream:
     stream.write(json.dumps([harness, str(Path.cwd()), args]) + "\\n")
-if harness == "codex" and args[:1] == ["--no-alt-screen"]:
+if harness == "codex" and args[:1] == ["--no-daemon"]:
     args = args[1:]
 bootstrap = harness == "codex" and args[:1] != ["resume"]
 if bootstrap or "--print" in args:
@@ -117,7 +117,7 @@ def assert_bootstrap(call, harness, repo):
     name, cwd, args = call
     assert (name, cwd) == (harness, str(repo))
     if harness == "codex":
-        assert args[:-1] == (["--no-alt-screen"] if sys.platform == "linux" else [])
+        assert args[:-1] == ["--no-daemon"]
         assert args[-1].startswith("CFW launch ID ")
         assert args[-1].endswith("\n\n" + manager_prompt())
         return
@@ -130,9 +130,7 @@ def assert_bootstrap(call, harness, repo):
 def assert_resume(call, harness, repo, session_id):
     name, cwd, args = call
     assert (name, cwd) == (harness, str(repo))
-    expected = ["resume", session_id] if harness == "codex" else ["--conversation", session_id, "-i"]
-    if harness == "codex" and sys.platform == "linux":
-        expected.insert(0, "--no-alt-screen")
+    expected = ["--no-daemon", "resume", session_id] if harness == "codex" else ["--conversation", session_id, "-i"]
     assert args[:-1] == expected
     return args[-1]
 
@@ -1002,3 +1000,49 @@ def test_pi_windows_cmd_shim_resolution(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: None)
     with pytest.raises(FileNotFoundError, match="pi is not installed"):
         pi.start_command(NATIVE_SESSION_ID, prompt)
+
+
+def test_codex_command_uses_no_daemon_across_platforms(tmp_path, monkeypatch):
+    marker = "CFW launch ID test-marker"
+    prompt = 'Line one\n"quoted" & (next) | %PATH% !'
+    sid = SESSION_IDS["codex"]
+
+    for platform in ("linux", "darwin"):
+        monkeypatch.setattr(sys, "platform", platform)
+        start = codex.start_command(marker, prompt)
+        resume = codex.resume_command(sid, prompt)
+        assert start == ["codex", "--no-daemon", f"{marker}\n\n{prompt}"]
+        assert resume == ["codex", "--no-daemon", "resume", sid, prompt]
+        assert "--no-alt-screen" not in start
+        assert "--no-alt-screen" not in resume
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    shim = tmp_path / "codex.cmd"
+    shim.touch()
+    entry = tmp_path / "node_modules/@openai/codex/bin/codex.js"
+    entry.parent.mkdir(parents=True)
+    entry.touch()
+    node = tmp_path / "node.exe"
+    node.touch()
+    monkeypatch.setattr(shutil, "which", lambda name: str(shim) if name == "codex" else None)
+
+    assert codex.start_command(marker, prompt) == [
+        str(node), str(entry), "--no-daemon", f"{marker}\n\n{prompt}",
+    ]
+    assert codex.resume_command(sid, prompt) == [
+        str(node), str(entry), "--no-daemon", "resume", sid, prompt,
+    ]
+
+    node.unlink()
+    assert codex.resume_command(sid, prompt) == [
+        "node", str(entry), "--no-daemon", "resume", sid, prompt,
+    ]
+
+    entry.unlink()
+    assert codex.start_command(marker, prompt) == [
+        str(shim), "--no-daemon", f"{marker}\n\n{prompt}",
+    ]
+
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    with pytest.raises(FileNotFoundError, match="codex is not installed"):
+        codex.start_command(marker, prompt)

@@ -7,8 +7,6 @@ import sys
 
 
 def _executable() -> list[str]:
-    if sys.platform == "linux":
-        return ["codex", "--no-alt-screen"]
     if sys.platform != "win32":
         return ["codex"]
     command = shutil.which("codex")
@@ -25,11 +23,11 @@ def _executable() -> list[str]:
 
 
 def resume_command(session_id: str, prompt: str) -> list[str]:
-    return [*_executable(), "resume", session_id, prompt]
+    return [*_executable(), "--no-daemon", "resume", session_id, prompt]
 
 
 def start_command(marker: str, prompt: str) -> list[str]:
-    return [*_executable(), f"{marker}\n\n{prompt}"]
+    return [*_executable(), "--no-daemon", f"{marker}\n\n{prompt}"]
 
 
 def interactive_id(root: Path, marker: str) -> str | None:
