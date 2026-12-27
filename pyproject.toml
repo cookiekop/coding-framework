@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "coding-framework"
 version = "0.1.0"
-description = "Project manager sessions for Codex, Antigravity, Grok Build and Cursor Agent"
+description = "Project manager sessions for Codex, Antigravity, Grok Build, Cursor Agent and Pi"
 requires-python = ">=3.11"
 license = "LicenseRef-MITNC-1.0"
 license-files = ["LICENSE"]

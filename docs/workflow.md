@@ -2,13 +2,18 @@
 
 Enter a project folder in any existing terminal pane and run `cfw`. On first
 launch it initializes the project and selects Codex. Use `--harness agy` for
-Antigravity, `--harness grok` for Grok Build or `--harness cursor` for Cursor Agent.
+Antigravity, `--harness grok` for Grok Build, `--harness cursor` for Cursor Agent
+or `--harness pi` for Pi.
 Later launches use the harness saved in
 `.coding/project.toml` unless you pass `--harness` to switch. The launcher
 starts the native CLI at the Git root if present. In ordinary folders it uses
 the nearest ancestor with a project manifest or initializes the current folder.
 On first use, Cursor Agent creates an empty chat with `cursor-agent create-chat`.
 Antigravity and Grok run a short initialization turn to obtain the conversation ID.
+Pi opens interactively with `pi --session-id <id> -- <prompt>` and pins the
+session once Pi writes its JSONL session file; subsequent launches resume it
+with `pi --session <id> -- <prompt>`. Stock Pi has no built-in native
+delegation unless an extension provides it.
 Codex opens interactively with a unique launch ID above the manager prompt.
 On Linux, CFW passes `--no-alt-screen` on launch and resume. This keeps
 output in terminal scrollback and shows local Markdown link destinations,

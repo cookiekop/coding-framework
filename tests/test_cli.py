@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from coding_framework.adapters import cursor
+from coding_framework.adapters import cursor, pi
 from coding_framework.cli import main
 from coding_framework.instructions import manager_prompt
-from coding_framework.session import BOOTSTRAP_PROMPT
+from coding_framework.session import BOOTSTRAP_PROMPT, valid_session_id
 
 if os.name == "posix":
     import fcntl
@@ -29,10 +29,17 @@ SECOND_PROJECT_ID = "33333333-3333-4333-8333-333333333333"
 
 
 def invoke(directory, *args, **env):
+    base_env = {key: value for key, value in os.environ.items() if key != "PI_CODING_AGENT_SESSION_DIR"}
+    bin_path = Path(env.get("PATH", "."))
     return subprocess.run(
         [CLI, *args],
         cwd=directory,
-        env={**os.environ, "CODEX_HOME": str(Path(env.get("PATH", ".")) / "codex-home"), **env},
+        env={
+            **base_env,
+            "CODEX_HOME": str(bin_path / "codex-home"),
+            "PI_CODING_AGENT_DIR": str(bin_path / "pi-agent"),
+            **env,
+        },
         capture_output=True,
         text=True,
         timeout=10,
@@ -651,3 +658,347 @@ def test_failed_grok_bootstrap_stops_before_interactive_launch(native_cli, tmp_p
     assert len(calls(tmp_path / "calls.jsonl")) == 1
     assert (tmp_path / ".coding/sessions.toml").exists() == pinned
     assert (tmp_path / ".coding/project.toml").read_text() == ""
+
+
+def fake_pi(log: Path, message="", status=0) -> str:
+    return f'''#!/usr/bin/env python3
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+cwd = Path.cwd().resolve()
+with Path({str(log)!r}).open("a", encoding="utf-8") as stream:
+    stream.write(json.dumps(["pi", str(cwd), args]) + "\\n")
+
+if args[:1] == ["--session-id"]:
+    session_id = args[1]
+    failure = os.environ.get("CFW_TEST_BOOTSTRAP_FAILURE")
+    if failure == "before_id":
+        sys.exit(24)
+    if failure == "missing_id":
+        sys.exit(0)
+    custom_dir = os.environ.get("PI_CODING_AGENT_SESSION_DIR")
+    if custom_dir:
+        session_dir = Path(custom_dir)
+        if not session_dir.is_absolute():
+            session_dir = cwd / session_dir
+    else:
+        agent_dir = Path(os.environ["PI_CODING_AGENT_DIR"])
+        encoded = re.sub(r"[/\\\\:]", "-", re.sub(r"^[/\\\\]", "", str(cwd)))
+        session_dir = agent_dir / "sessions" / f"--{{encoded}}--"
+    session_dir.mkdir(parents=True, exist_ok=True)
+    header_cwd = str(cwd.parent / "other-project") if failure == "wrong_cwd" else str(cwd)
+    filename = os.environ.get("CFW_TEST_PI_FILENAME") or f"2026-01-01T00-00-00-000Z_{{session_id}}.jsonl"
+    header = {{
+        "type": "session",
+        "version": 3,
+        "id": session_id,
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "cwd": header_cwd,
+    }}
+    (session_dir / filename).write_text(json.dumps(header) + "\\n", encoding="utf-8")
+    if failure == "after_id":
+        sys.exit(24)
+elif args[:1] == ["--session"]:
+    if os.environ.get("CFW_TEST_RESUME_FAILURE"):
+        print("session not found", file=sys.stderr)
+        sys.exit(25)
+
+if {bool(message)!r}:
+    print({message!r})
+sys.exit({status!r})
+'''
+
+
+def test_pi_first_launch_in_plain_folder_and_nested_resume(tmp_path):
+    folder = tmp_path / "ordinary pi folder"
+    nested = folder / "nested"
+    nested.mkdir(parents=True)
+    log = tmp_path / "calls.jsonl"
+    path = make_path(tmp_path / "bin", pi=fake_pi(log, "ran:pi"))
+    (tmp_path / "bin/git").unlink()
+
+    assert invoke(folder, "status", PATH=path).returncode == 1
+    assert not (folder / ".coding").exists()
+
+    first = invoke(folder, "--harness", "pi", PATH=path)
+    assert first.returncode == 0
+    assert first.stdout.strip() == "ran:pi"
+
+    pins = session_pins(folder)
+    assert set(pins) == {"pi"}
+    session_id = pins["pi"]
+    assert valid_session_id(session_id)
+    assert (folder / ".coding/project.toml").read_text() == 'harness = "pi"\n'
+
+    second = invoke(nested, PATH=path)
+    assert second.returncode == 0
+    assert second.stdout.strip() == "ran:pi"
+
+    launch_call, resume_call = calls(log)
+    assert launch_call == ["pi", str(folder.resolve()), ["--session-id", session_id, "--", manager_prompt()]]
+    assert "--session-dir" not in launch_call[2]
+    assert resume_call == ["pi", str(folder.resolve()), ["--session", session_id, "--", manager_prompt()]]
+    assert f"{folder} [pi]" in invoke(nested, "status", PATH=path).stdout
+    with (folder / ".coding/cfw-manager.lock").open("a") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        assert "already active" in invoke(nested, PATH=path).stderr
+
+
+@pytest.mark.parametrize("failure", ["before_id", "missing_id", "after_id"])
+def test_pi_first_launch_failure_preserves_only_persisted_session(repo, tmp_path, failure):
+    log = tmp_path / "calls.jsonl"
+    path = make_path(tmp_path / "bin", pi=fake_pi(log))
+    assert invoke(repo, "init", PATH=path).returncode == 0
+
+    result = invoke(repo, "--harness", "pi", PATH=path, CFW_TEST_BOOTSTRAP_FAILURE=failure)
+    assert result.returncode != 0
+    (launch_call,) = calls(log)
+    assert launch_call[0] == "pi"
+    assert launch_call[2][:1] == ["--session-id"]
+    session_id = launch_call[2][1]
+    assert valid_session_id(session_id)
+
+    if failure == "after_id":
+        assert session_pins(repo) == {"pi": session_id}
+        assert (repo / ".coding/project.toml").read_text() == 'harness = "pi"\n'
+        assert invoke(repo, "--harness", "pi", PATH=path).returncode == 0
+        _, resume_call = calls(log)
+        assert resume_call == ["pi", str(repo.resolve()), ["--session", session_id, "--", manager_prompt()]]
+    else:
+        assert "no persisted Pi session found" in result.stderr
+        assert not (repo / ".coding/sessions.toml").exists()
+        assert (repo / ".coding/project.toml").read_text() == ""
+
+
+def test_pi_missing_native_session_keeps_existing_pin(repo, tmp_path):
+    log = tmp_path / "calls.jsonl"
+    path = make_path(tmp_path / "bin", pi=fake_pi(log))
+    assert invoke(repo, "init", PATH=path).returncode == 0
+    assert invoke(repo, "--harness", "pi", PATH=path).returncode == 0
+    session_id = session_pins(repo)["pi"]
+
+    missing = invoke(repo, PATH=path, CFW_TEST_RESUME_FAILURE="1")
+    assert missing.returncode == 25
+    assert "session not found" in missing.stderr
+    assert session_pins(repo) == {"pi": session_id}
+
+    recovered = invoke(repo, PATH=path)
+    assert recovered.returncode == 0
+    launch_call, failed_resume, recovered_resume = calls(log)
+    assert launch_call[2] == ["--session-id", session_id, "--", manager_prompt()]
+    assert failed_resume == ["pi", str(repo.resolve()), ["--session", session_id, "--", manager_prompt()]]
+    assert recovered_resume == failed_resume
+
+
+def test_pi_switch_harness_preserves_checkpoint_and_pins(repo, tmp_path):
+    log = tmp_path / "calls.jsonl"
+    path = make_path(
+        tmp_path / "bin",
+        codex=fake_harness(log, "ran:codex"),
+        pi=fake_pi(log, "ran:pi"),
+    )
+    assert invoke(repo, "init", PATH=path).returncode == 0
+    assert invoke(repo, "--harness", "codex", PATH=path).returncode == 0
+    (repo / ".coding/checkpoint.md").write_text("Pi handoff")
+
+    switched = invoke(repo, "--harness", "pi", PATH=path)
+    assert switched.returncode == 0
+    assert switched.stdout.strip() == "ran:pi"
+    assert (repo / ".coding/project.toml").read_text() == 'harness = "pi"\n'
+    assert (repo / ".coding/checkpoint.md").read_text() == "Pi handoff"
+
+    pi_id = session_pins(repo)["pi"]
+    assert session_pins(repo) == {"codex": SESSION_IDS["codex"], "pi": pi_id}
+
+    assert invoke(repo, "--harness", "codex", PATH=path).returncode == 0
+    assert invoke(repo, "--harness", "pi", PATH=path).returncode == 0
+    assert calls(log)[-1] == ["pi", str(repo.resolve()), ["--session", pi_id, "--", manager_prompt()]]
+
+
+def test_pi_session_dir_env_and_cwd_filtering_end_to_end(repo, tmp_path):
+    log = tmp_path / "calls.jsonl"
+    path = make_path(tmp_path / "bin", pi=fake_pi(log))
+    shared_sessions = tmp_path / "shared-pi-sessions"
+
+    wrong_cwd = invoke(
+        repo, "--harness", "pi", PATH=path,
+        PI_CODING_AGENT_SESSION_DIR=str(shared_sessions),
+        CFW_TEST_BOOTSTRAP_FAILURE="wrong_cwd",
+    )
+    assert wrong_cwd.returncode == 1
+    assert "no persisted Pi session found" in wrong_cwd.stderr
+    assert not (repo / ".coding/sessions.toml").exists()
+    assert (repo / ".coding/project.toml").read_text() == ""
+
+    matched = invoke(
+        repo, "--harness", "pi", PATH=path,
+        PI_CODING_AGENT_SESSION_DIR=str(shared_sessions),
+        CFW_TEST_PI_FILENAME="custom-name.jsonl",
+    )
+    assert matched.returncode == 0
+    assert valid_session_id(session_pins(repo)["pi"])
+
+
+def test_pi_session_dir_settings_precedence_and_filtering(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    other = tmp_path / "other"
+    agent_dir = tmp_path / "agent"
+    project.mkdir()
+    other.mkdir()
+    agent_dir.mkdir()
+    monkeypatch.delenv("PI_CODING_AGENT_SESSION_DIR", raising=False)
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(agent_dir))
+
+    sid = NATIVE_SESSION_ID
+    header_other = json.dumps({"type": "session", "id": sid, "cwd": str(other)}) + "\n"
+    header_match = "\n" + json.dumps({"type": "session", "id": sid, "cwd": str(project)}) + "\n"
+
+    # Global settings.json sessionDir (with malformed project-local settings safely ignored)
+    (project / ".pi").mkdir()
+    (project / ".pi/settings.json").write_text("{not valid json", encoding="utf-8")
+    global_sessions = tmp_path / "global-sessions"
+    global_sessions.mkdir()
+    (agent_dir / "settings.json").write_text(
+        json.dumps({"sessionDir": str(global_sessions)}), encoding="utf-8"
+    )
+    (global_sessions / "broken.jsonl").write_text("{broken\n", encoding="utf-8")
+    (global_sessions / f"ts_{sid}.jsonl").write_text(header_other, encoding="utf-8")
+    assert not pi.has_persisted_session(project, sid)
+
+    (global_sessions / "anyname.jsonl").write_text(header_match, encoding="utf-8")
+    assert pi.has_persisted_session(project, sid)
+
+    # Project-local settings.json overrides global settings.json (supports relative path)
+    local_sessions = project / "local-sessions"
+    local_sessions.mkdir()
+    (project / ".pi/settings.json").write_text(
+        json.dumps({"sessionDir": "local-sessions"}), encoding="utf-8"
+    )
+    assert not pi.has_persisted_session(project, sid)
+    (local_sessions / f"ts_{sid}.jsonl").write_text(header_other, encoding="utf-8")
+    assert not pi.has_persisted_session(project, sid)
+    (local_sessions / f"ts_{sid}.jsonl").write_text(header_match, encoding="utf-8")
+    assert pi.has_persisted_session(project, sid)
+
+    # PI_CODING_AGENT_SESSION_DIR overrides both settings files
+    env_sessions = tmp_path / "env-sessions"
+    env_sessions.mkdir()
+    monkeypatch.setenv("PI_CODING_AGENT_SESSION_DIR", str(env_sessions))
+    assert not pi.has_persisted_session(project, sid)
+    (env_sessions / f"ts_{sid}.jsonl").write_text(header_match, encoding="utf-8")
+    assert pi.has_persisted_session(project, sid)
+
+
+@pytest.mark.parametrize("cleared_value", ["", None])
+def test_pi_project_settings_clearing_global_session_dir(tmp_path, monkeypatch, cleared_value):
+    import re
+
+    project = tmp_path / "project"
+    agent_dir = tmp_path / "agent"
+    global_sessions = tmp_path / "global-sessions"
+    project.mkdir()
+    agent_dir.mkdir()
+    global_sessions.mkdir()
+    (project / ".pi").mkdir()
+    monkeypatch.delenv("PI_CODING_AGENT_SESSION_DIR", raising=False)
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(agent_dir))
+
+    sid = NATIVE_SESSION_ID
+    header = json.dumps({"type": "session", "id": sid, "cwd": str(project)}) + "\n"
+    (agent_dir / "settings.json").write_text(
+        json.dumps({"sessionDir": str(global_sessions)}), encoding="utf-8"
+    )
+    (global_sessions / f"ts_{sid}.jsonl").write_text(header, encoding="utf-8")
+
+    # Absent sessionDir key falls through to global settings.json
+    (project / ".pi/settings.json").write_text(json.dumps({"theme": "dark"}), encoding="utf-8")
+    assert pi.has_persisted_session(project, sid)
+
+    # Explicit empty/null sessionDir clears global setting and uses default encoded dir
+    (project / ".pi/settings.json").write_text(
+        json.dumps({"sessionDir": cleared_value}), encoding="utf-8"
+    )
+    assert not pi.has_persisted_session(project, sid)
+
+    encoded = re.sub(r"[/\\:]", "-", re.sub(r"^[/\\]", "", str(project.resolve())))
+    default_dir = agent_dir / "sessions" / f"--{encoded}--"
+    default_dir.mkdir(parents=True)
+    (default_dir / f"ts_{sid}.jsonl").write_text(header, encoding="utf-8")
+    assert pi.has_persisted_session(project, sid)
+
+
+def test_pi_settings_json_utf8_bom(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    agent_dir = tmp_path / "agent"
+    bom_global = tmp_path / "bom-global"
+    bom_local = project / "bom-local"
+    project.mkdir()
+    agent_dir.mkdir()
+    bom_global.mkdir()
+    bom_local.mkdir()
+    (project / ".pi").mkdir()
+    monkeypatch.delenv("PI_CODING_AGENT_SESSION_DIR", raising=False)
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(agent_dir))
+
+    sid = NATIVE_SESSION_ID
+    header = json.dumps({"type": "session", "id": sid, "cwd": str(project)}) + "\n"
+
+    (agent_dir / "settings.json").write_bytes(
+        b"\xef\xbb\xbf" + json.dumps({"sessionDir": str(bom_global)}).encode("utf-8")
+    )
+    (bom_global / f"ts_{sid}.jsonl").write_text(header, encoding="utf-8")
+    assert pi.has_persisted_session(project, sid)
+
+    (project / ".pi/settings.json").write_bytes(
+        b"\xef\xbb\xbf" + json.dumps({"sessionDir": "bom-local"}).encode("utf-8")
+    )
+    assert not pi.has_persisted_session(project, sid)
+    (bom_local / f"ts_{sid}.jsonl").write_text(header, encoding="utf-8")
+    assert pi.has_persisted_session(project, sid)
+
+
+def test_pi_windows_cmd_shim_resolution(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    shim = tmp_path / "pi.cmd"
+    shim.touch()
+    prompt = 'Line one\n"quoted" & (next) | %PATH% !'
+
+    # Primary package with sibling node.exe
+    primary = tmp_path / "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
+    primary.parent.mkdir(parents=True)
+    primary.touch()
+    node = tmp_path / "node.exe"
+    node.touch()
+    monkeypatch.setattr(shutil, "which", lambda name: str(shim) if name == "pi" else None)
+
+    assert pi.start_command(NATIVE_SESSION_ID, prompt) == [
+        str(node), str(primary), "--session-id", NATIVE_SESSION_ID, "--", prompt,
+    ]
+    assert pi.resume_command(NATIVE_SESSION_ID, prompt) == [
+        str(node), str(primary), "--session", NATIVE_SESSION_ID, "--", prompt,
+    ]
+
+    # Fallback package without sibling node.exe
+    primary.unlink()
+    node.unlink()
+    fallback = tmp_path / "node_modules/@mariozechner/pi-coding-agent/dist/cli.js"
+    fallback.parent.mkdir(parents=True)
+    fallback.touch()
+    assert pi.resume_command(NATIVE_SESSION_ID, prompt) == [
+        "node", str(fallback), "--session", NATIVE_SESSION_ID, "--", prompt,
+    ]
+
+    # No matching JS entry falls back to shim path
+    fallback.unlink()
+    assert pi.start_command(NATIVE_SESSION_ID, prompt) == [
+        str(shim), "--session-id", NATIVE_SESSION_ID, "--", prompt,
+    ]
+
+    # Missing pi executable raises FileNotFoundError
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    with pytest.raises(FileNotFoundError, match="pi is not installed"):
+        pi.start_command(NATIVE_SESSION_ID, prompt)

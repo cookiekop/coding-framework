@@ -32,7 +32,8 @@ fast-forward pull from `origin/main`, continuing with a warning if an update
 fails. Authenticate your chosen CLI before starting a manager. For Grok Build,
 install the native `grok` CLI and sign in with an account that has Grok Build
 access. For Cursor, install Cursor Agent and make `cursor-agent` available on
-PATH.
+PATH. For Pi, install `@earendil-works/pi-coding-agent`, make `pi` available on
+PATH, and authenticate it.
 
 Run `cfw uninstall` from any directory on Windows, macOS, or Linux to
 remove the `~/.coding` checkout, `cfw` launcher links, and the Herdr config link
@@ -45,6 +46,7 @@ cfw --harness codex   # select Codex explicitly
 cfw --harness agy     # switch to the project's Antigravity manager
 cfw --harness grok    # switch to the project's Grok Build manager
 cfw --harness cursor  # switch to the project's Cursor Agent manager
+cfw --harness pi      # switch to the project's Pi manager
 cfw                   # return to the last selected manager
 cfw status            # read the checkpoint from another pane
 ```

@@ -7,7 +7,7 @@ import sys
 from .adapters import HARNESSES, cursor
 from .instructions import manager_prompt
 from .project import Project
-from .session import bootstrap, start_codex
+from .session import bootstrap, start_codex, start_pi
 
 
 def run(args: argparse.Namespace) -> int:
@@ -42,6 +42,13 @@ def run(args: argparse.Namespace) -> int:
                     project.set_harness("codex")
 
             return start_codex(project.root, prompt, pin_codex)
+        if harness == "pi" and session_id is None:
+            def pin_pi(value: str) -> None:
+                project.pin_session("pi", value)
+                if stored != "pi":
+                    project.set_harness("pi")
+
+            return start_pi(project.root, prompt, pin_pi)
         if session_id is None:
             returncode, session_id = bootstrap(
                 harness, project.root, lambda value: project.pin_session(harness, value),

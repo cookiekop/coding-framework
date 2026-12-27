@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TypeGuard
 from uuid import UUID, uuid4
 
-from .adapters import agy, codex, cursor, grok
+from .adapters import agy, codex, cursor, grok, pi
 
 BOOTSTRAP_PROMPT = "Reply only with Ready. Do not use tools or take any other action."
 
@@ -99,6 +99,28 @@ def start_codex(root: Path, prompt: str, pin: Callable[[str], None]) -> int:
                     return process.wait()
                 if finished:
                     print("cfw: no unique interactive Codex session found. Session ID unchanged.", file=sys.stderr)
+                    return process.returncode or 1
+                try:
+                    process.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    pass
+        except BaseException:
+            if process.poll() is None:
+                process.terminate()
+            raise
+
+
+def start_pi(root: Path, prompt: str, pin: Callable[[str], None]) -> int:
+    session_id = str(uuid4())
+    with subprocess.Popen(pi.start_command(session_id, prompt), cwd=root) as process:
+        try:
+            while True:
+                finished = process.poll() is not None
+                if pi.has_persisted_session(root, session_id):
+                    pin(session_id)
+                    return process.wait()
+                if finished:
+                    print("cfw: no persisted Pi session found. Session ID unchanged.", file=sys.stderr)
                     return process.returncode or 1
                 try:
                     process.wait(timeout=0.5)
