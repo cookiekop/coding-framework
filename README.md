@@ -75,3 +75,8 @@ sandbox. Native harness permissions still apply. Without native delegation the
 manager must disclose the limitation rather than simulate an independent audit.
 
 Run `uv run pytest` to exercise the CLI against disposable folders and Git repositories.
+
+## License
+
+This project is licensed under the source-available
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) (`LicenseRef-MITNC-1.0`).

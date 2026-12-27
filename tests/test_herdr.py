@@ -52,6 +52,7 @@ def _create_bare_framework_repo(tmp_path: Path) -> tuple[Path, Path]:
     for folder in ("src", "roles", "workflow", "scripts"):
         shutil.copytree(FRAMEWORK_ROOT / folder, work / folder)
     shutil.copy2(FRAMEWORK_ROOT / "pyproject.toml", work / "pyproject.toml")
+    shutil.copy2(FRAMEWORK_ROOT / "LICENSE", work / "LICENSE")
     _git(work, "init", "-b", "main")
     _git(work, "add", ".")
     _git(work, "commit", "-m", "initial")
