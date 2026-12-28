@@ -22,6 +22,7 @@ packages = ["coding_framework", "coding_framework.adapters", "coding_framework.r
 "coding_framework.workflow" = "workflow"
 
 [tool.setuptools.package-data]
+"coding_framework.adapters" = ["*.js"]
 "coding_framework.roles" = ["*.md"]
 "coding_framework.workflow" = ["*.md"]
 

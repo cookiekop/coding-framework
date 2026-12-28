@@ -10,10 +10,12 @@ starts the native CLI at the Git root if present. In ordinary folders it uses
 the nearest ancestor with a project manifest or initializes the current folder.
 On first use, Cursor Agent creates an empty chat with `cursor-agent create-chat`.
 Antigravity and Grok run a short initialization turn to obtain the conversation ID.
-Pi opens interactively with `pi --session-id <id> -- <prompt>` and pins the
-session once Pi writes its JSONL session file; subsequent launches resume it
-with `pi --session <id> -- <prompt>`. Stock Pi has no built-in native
-delegation unless an extension provides it.
+Pi opens interactively with `pi -e <extension> --session-id <id> -- <prompt>`
+and pins the session once Pi writes its JSONL session file; subsequent launches
+resume it with `pi -e <extension> --session <id> -- <prompt>`. The bundled Pi
+extension auto-compacts long sessions before hitting provider message-count
+limits (such as 2,048 messages). Stock Pi has no built-in native delegation
+unless an extension provides it.
 Codex opens interactively with a unique launch ID above the manager prompt.
 CFW passes `--no-daemon` on Codex launch and resume so each pane's Codex
 process holds its own rollout file descriptor directly for deterministic Ovis

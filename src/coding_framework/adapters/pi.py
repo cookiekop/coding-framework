@@ -6,6 +6,9 @@ import shutil
 import sys
 
 
+AUTO_COMPACT_EXTENSION = Path(__file__).resolve().with_name("pi_auto_compact.js")
+
+
 def _executable() -> list[str]:
     if sys.platform != "win32":
         return ["pi"]
@@ -27,11 +30,11 @@ def _executable() -> list[str]:
 
 
 def start_command(session_id: str, prompt: str) -> list[str]:
-    return [*_executable(), "--session-id", session_id, "--", prompt]
+    return [*_executable(), "-e", str(AUTO_COMPACT_EXTENSION), "--session-id", session_id, "--", prompt]
 
 
 def resume_command(session_id: str, prompt: str) -> list[str]:
-    return [*_executable(), "--session", session_id, "--", prompt]
+    return [*_executable(), "-e", str(AUTO_COMPACT_EXTENSION), "--session", session_id, "--", prompt]
 
 
 def _resolve_dir(raw: str, base: Path) -> Path:

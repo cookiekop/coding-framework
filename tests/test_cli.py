@@ -671,8 +671,13 @@ cwd = Path.cwd().resolve()
 with Path({str(log)!r}).open("a", encoding="utf-8") as stream:
     stream.write(json.dumps(["pi", str(cwd), args]) + "\\n")
 
-if args[:1] == ["--session-id"]:
-    session_id = args[1]
+if len(args) >= 2 and args[0] == "-e":
+    parsed = args[2:]
+else:
+    parsed = args
+
+if parsed[:1] == ["--session-id"]:
+    session_id = parsed[1]
     failure = os.environ.get("CFW_TEST_BOOTSTRAP_FAILURE")
     if failure == "before_id":
         sys.exit(24)
@@ -700,7 +705,7 @@ if args[:1] == ["--session-id"]:
     (session_dir / filename).write_text(json.dumps(header) + "\\n", encoding="utf-8")
     if failure == "after_id":
         sys.exit(24)
-elif args[:1] == ["--session"]:
+elif parsed[:1] == ["--session"]:
     if os.environ.get("CFW_TEST_RESUME_FAILURE"):
         print("session not found", file=sys.stderr)
         sys.exit(25)
@@ -737,9 +742,10 @@ def test_pi_first_launch_in_plain_folder_and_nested_resume(tmp_path):
     assert second.stdout.strip() == "ran:pi"
 
     launch_call, resume_call = calls(log)
-    assert launch_call == ["pi", str(folder.resolve()), ["--session-id", session_id, "--", manager_prompt()]]
+    ext = str(pi.AUTO_COMPACT_EXTENSION)
+    assert launch_call == ["pi", str(folder.resolve()), ["-e", ext, "--session-id", session_id, "--", manager_prompt()]]
     assert "--session-dir" not in launch_call[2]
-    assert resume_call == ["pi", str(folder.resolve()), ["--session", session_id, "--", manager_prompt()]]
+    assert resume_call == ["pi", str(folder.resolve()), ["-e", ext, "--session", session_id, "--", manager_prompt()]]
     assert f"{folder} [pi]" in invoke(nested, "status", PATH=path).stdout
     with (folder / ".coding/cfw-manager.lock").open("a") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
@@ -755,9 +761,10 @@ def test_pi_first_launch_failure_preserves_only_persisted_session(repo, tmp_path
     result = invoke(repo, "--harness", "pi", PATH=path, CFW_TEST_BOOTSTRAP_FAILURE=failure)
     assert result.returncode != 0
     (launch_call,) = calls(log)
+    ext = str(pi.AUTO_COMPACT_EXTENSION)
     assert launch_call[0] == "pi"
-    assert launch_call[2][:1] == ["--session-id"]
-    session_id = launch_call[2][1]
+    assert launch_call[2][:3] == ["-e", ext, "--session-id"]
+    session_id = launch_call[2][3]
     assert valid_session_id(session_id)
 
     if failure == "after_id":
@@ -765,7 +772,7 @@ def test_pi_first_launch_failure_preserves_only_persisted_session(repo, tmp_path
         assert (repo / ".coding/project.toml").read_text() == 'harness = "pi"\n'
         assert invoke(repo, "--harness", "pi", PATH=path).returncode == 0
         _, resume_call = calls(log)
-        assert resume_call == ["pi", str(repo.resolve()), ["--session", session_id, "--", manager_prompt()]]
+        assert resume_call == ["pi", str(repo.resolve()), ["-e", ext, "--session", session_id, "--", manager_prompt()]]
     else:
         assert "no persisted Pi session found" in result.stderr
         assert not (repo / ".coding/sessions.toml").exists()
@@ -787,8 +794,9 @@ def test_pi_missing_native_session_keeps_existing_pin(repo, tmp_path):
     recovered = invoke(repo, PATH=path)
     assert recovered.returncode == 0
     launch_call, failed_resume, recovered_resume = calls(log)
-    assert launch_call[2] == ["--session-id", session_id, "--", manager_prompt()]
-    assert failed_resume == ["pi", str(repo.resolve()), ["--session", session_id, "--", manager_prompt()]]
+    ext = str(pi.AUTO_COMPACT_EXTENSION)
+    assert launch_call[2] == ["-e", ext, "--session-id", session_id, "--", manager_prompt()]
+    assert failed_resume == ["pi", str(repo.resolve()), ["-e", ext, "--session", session_id, "--", manager_prompt()]]
     assert recovered_resume == failed_resume
 
 
@@ -814,7 +822,8 @@ def test_pi_switch_harness_preserves_checkpoint_and_pins(repo, tmp_path):
 
     assert invoke(repo, "--harness", "codex", PATH=path).returncode == 0
     assert invoke(repo, "--harness", "pi", PATH=path).returncode == 0
-    assert calls(log)[-1] == ["pi", str(repo.resolve()), ["--session", pi_id, "--", manager_prompt()]]
+    ext = str(pi.AUTO_COMPACT_EXTENSION)
+    assert calls(log)[-1] == ["pi", str(repo.resolve()), ["-e", ext, "--session", pi_id, "--", manager_prompt()]]
 
 
 def test_pi_session_dir_env_and_cwd_filtering_end_to_end(repo, tmp_path):
@@ -972,12 +981,13 @@ def test_pi_windows_cmd_shim_resolution(tmp_path, monkeypatch):
     node = tmp_path / "node.exe"
     node.touch()
     monkeypatch.setattr(shutil, "which", lambda name: str(shim) if name == "pi" else None)
+    ext = str(pi.AUTO_COMPACT_EXTENSION)
 
     assert pi.start_command(NATIVE_SESSION_ID, prompt) == [
-        str(node), str(primary), "--session-id", NATIVE_SESSION_ID, "--", prompt,
+        str(node), str(primary), "-e", ext, "--session-id", NATIVE_SESSION_ID, "--", prompt,
     ]
     assert pi.resume_command(NATIVE_SESSION_ID, prompt) == [
-        str(node), str(primary), "--session", NATIVE_SESSION_ID, "--", prompt,
+        str(node), str(primary), "-e", ext, "--session", NATIVE_SESSION_ID, "--", prompt,
     ]
 
     # Fallback package without sibling node.exe
@@ -987,13 +997,13 @@ def test_pi_windows_cmd_shim_resolution(tmp_path, monkeypatch):
     fallback.parent.mkdir(parents=True)
     fallback.touch()
     assert pi.resume_command(NATIVE_SESSION_ID, prompt) == [
-        "node", str(fallback), "--session", NATIVE_SESSION_ID, "--", prompt,
+        "node", str(fallback), "-e", ext, "--session", NATIVE_SESSION_ID, "--", prompt,
     ]
 
     # No matching JS entry falls back to shim path
     fallback.unlink()
     assert pi.start_command(NATIVE_SESSION_ID, prompt) == [
-        str(shim), "--session-id", NATIVE_SESSION_ID, "--", prompt,
+        str(shim), "-e", ext, "--session-id", NATIVE_SESSION_ID, "--", prompt,
     ]
 
     # Missing pi executable raises FileNotFoundError
@@ -1046,3 +1056,391 @@ def test_codex_command_uses_no_daemon_across_platforms(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: None)
     with pytest.raises(FileNotFoundError, match="codex is not installed"):
         codex.start_command(marker, prompt)
+
+
+def _run_pi_extension_script(script: str, env: dict[str, str] | None = None) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    run_env = {**os.environ}
+    run_env.pop("CFW_PI_COMPACT_MESSAGES", None)
+    run_env.pop("CFW_PI_COMPACT_EMERGENCY_MESSAGES", None)
+    if env:
+        run_env.update(env)
+    result = subprocess.run(
+        [node, "--input-type=module", "-e", script, str(pi.AUTO_COMPACT_EXTENSION)],
+        env=run_env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+
+
+def test_pi_auto_compact_extension_helpers():
+    assert pi.AUTO_COMPACT_EXTENSION.is_file()
+    _run_pi_extension_script(
+        """
+        import assert from "node:assert/strict";
+        import { pathToFileURL } from "node:url";
+
+        const mod = await import(pathToFileURL(process.argv[1]).href);
+        const { resolveThresholds, activeMessageCount, isMessageLimitError } = mod;
+
+        assert.deepEqual(resolveThresholds({}), { idleThreshold: 1500, turnThreshold: 1900 });
+        assert.deepEqual(
+          resolveThresholds({ CFW_PI_COMPACT_MESSAGES: "1200", CFW_PI_COMPACT_EMERGENCY_MESSAGES: "1600" }),
+          { idleThreshold: 1200, turnThreshold: 1600 },
+        );
+        assert.deepEqual(
+          resolveThresholds({ CFW_PI_COMPACT_MESSAGES: "1800", CFW_PI_COMPACT_EMERGENCY_MESSAGES: "1600" }),
+          { idleThreshold: 1800, turnThreshold: 1800 },
+        );
+        assert.deepEqual(
+          resolveThresholds({ CFW_PI_COMPACT_MESSAGES: "0", CFW_PI_COMPACT_EMERGENCY_MESSAGES: "1500ms" }),
+          { idleThreshold: 1500, turnThreshold: 1900 },
+        );
+        assert.deepEqual(
+          resolveThresholds({ CFW_PI_COMPACT_MESSAGES: "-5", CFW_PI_COMPACT_EMERGENCY_MESSAGES: "abc" }),
+          { idleThreshold: 1500, turnThreshold: 1900 },
+        );
+
+        assert.equal(activeMessageCount(null), 0);
+        assert.equal(
+          activeMessageCount({
+            sessionManager: {
+              buildSessionProjection: () => ({ messages: [1, 2, 3, 4] }),
+              buildSessionContext: () => ({ messages: [1, 2] }),
+            },
+          }),
+          4,
+        );
+        assert.equal(
+          activeMessageCount({
+            sessionManager: {
+              buildSessionContext: () => ({ messages: [1, 2, 3] }),
+            },
+          }),
+          3,
+        );
+        assert.equal(
+          activeMessageCount({
+            sessionManager: {
+              buildSessionProjection: () => { throw new Error("proj failed"); },
+              buildSessionContext: () => ({ messages: [1, 2] }),
+            },
+          }),
+          2,
+        );
+        assert.equal(activeMessageCount({ sessionManager: { buildSessionContext: () => { throw new Error("boom"); } } }), 0);
+
+        assert.equal(isMessageLimitError(null), false);
+        assert.equal(isMessageLimitError([]), false);
+        assert.equal(
+          isMessageLimitError([
+            { role: "assistant", stopReason: "error", errorMessage: "Conversation has 2050 messages; the maximum is 2048." },
+          ]),
+          true,
+        );
+        assert.equal(
+          isMessageLimitError([
+            { role: "assistant", stopReason: "error", errorMessage: "Too many messages in request" },
+            { role: "user", content: "ignored trailing user msg" },
+          ]),
+          true,
+        );
+        assert.equal(
+          isMessageLimitError([
+            { role: "assistant", stopReason: "error", errorMessage: "Conversation has 2050 messages; the maximum is 2048." },
+            { role: "assistant", stopReason: "stop", errorMessage: "" },
+          ]),
+          false,
+        );
+        assert.equal(
+          isMessageLimitError([
+            { role: "assistant", stopReason: "error", errorMessage: "rate limit exceeded" },
+          ]),
+          false,
+        );
+        """
+    )
+
+
+def test_pi_auto_compact_lifecycle_thresholds_and_guards():
+    _run_pi_extension_script(
+        """
+        import assert from "node:assert/strict";
+        import { pathToFileURL } from "node:url";
+
+        const { default: piAutoCompact } = await import(pathToFileURL(process.argv[1]).href);
+
+        function createHarness() {
+          const handlers = new Map();
+          const sentMessages = [];
+          const compactCalls = [];
+          const notices = [];
+          let messageCount = 0;
+          let leafId = "leaf-1";
+          let pendingMessages = false;
+
+          const pi = {
+            on(event, fn) {
+              if (!handlers.has(event)) handlers.set(event, []);
+              handlers.get(event).push(fn);
+            },
+            sendUserMessage(message, options) {
+              sentMessages.push({ message, options });
+            },
+          };
+
+          const ctx = {
+            hasUI: true,
+            ui: {
+              notify(message, level) {
+                notices.push({ message, level });
+              },
+            },
+            hasPendingMessages() {
+              return pendingMessages;
+            },
+            sessionManager: {
+              buildSessionProjection() {
+                return { messages: { length: messageCount } };
+              },
+              getLeafId() {
+                return leafId;
+              },
+            },
+            compact(opts) {
+              compactCalls.push(opts);
+            },
+          };
+
+          piAutoCompact(pi);
+
+          const emit = (eventName, eventPayload = {}) => {
+            for (const fn of handlers.get(eventName) ?? []) {
+              fn(eventPayload, ctx);
+            }
+          };
+
+          return {
+            handlers,
+            emit,
+            sentMessages,
+            compactCalls,
+            notices,
+            setCount(n) { messageCount = n; },
+            setLeaf(id) { leafId = id; },
+            setPendingMessages(v) { pendingMessages = v; },
+          };
+        }
+
+        // 0. Deprecated session_switch listener is not registered; expected Pi 1.12.0 listeners are
+        {
+          const h = createHarness();
+          assert.equal(h.handlers.has("session_switch"), false);
+          for (const evt of ["session_start", "session_tree", "session_shutdown", "turn_end", "agent_end", "agent_settled"]) {
+            assert.equal(h.handlers.get(evt)?.length, 1, `missing handler for ${evt}`);
+          }
+        }
+
+        // 1. agent_end never compacts directly; agent_settled compacts at/above idleThreshold with no follow-up
+        {
+          const h = createHarness();
+          h.setCount(9);
+          h.emit("agent_end", { messages: [] });
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 0);
+
+          h.setCount(10);
+          h.emit("agent_end", { messages: [] });
+          assert.equal(h.compactCalls.length, 0);
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 1);
+          assert.equal(h.notices.at(-1)?.level, "info");
+          h.compactCalls[0].onComplete();
+          assert.equal(h.sentMessages.length, 0);
+        }
+
+        // 2. agent_settled skips idle compaction when aborted or hasPendingMessages() is true
+        {
+          const h = createHarness();
+          h.setCount(15);
+          h.emit("agent_end", { messages: [] });
+          h.emit("agent_settled", { aborted: true });
+          assert.equal(h.compactCalls.length, 0);
+
+          h.setPendingMessages(true);
+          h.emit("agent_end", { messages: [] });
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 0);
+
+          h.setPendingMessages(false);
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 1);
+          h.compactCalls[0].onComplete();
+          assert.equal(h.sentMessages.length, 0);
+        }
+
+        // 3. pendingMessageLimitError compacts in agent_settled even below idleThreshold, and clears after use
+        {
+          const h = createHarness();
+          h.setCount(4);
+          h.emit("agent_end", {
+            messages: [
+              {
+                role: "assistant",
+                stopReason: "error",
+                errorMessage: "Conversation has 2050 messages; the maximum is 2048.",
+              },
+            ],
+          });
+          assert.equal(h.compactCalls.length, 0);
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 1);
+          h.compactCalls[0].onComplete();
+          assert.equal(h.sentMessages.length, 0);
+
+          // Pending error flag was consumed; next settled event on a new leaf below threshold does not compact
+          h.setLeaf("leaf-2");
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 1);
+        }
+
+        // 4. turn_end gating: final answer (empty toolResults), aborts, and errors do NOT trigger turn_end resumeAfter
+        {
+          const h = createHarness();
+          h.setCount(25);
+
+          // Final answer with empty toolResults -> no turn_end compact
+          h.emit("turn_end", { outcome: "completed", message: { role: "assistant", stopReason: "stop" }, toolResults: [] });
+          assert.equal(h.compactCalls.length, 0);
+
+          // Aborted by outcome -> no turn_end compact even with toolResults
+          h.emit("turn_end", { outcome: "aborted", message: { role: "assistant", stopReason: "toolUse" }, toolResults: [{ ok: true }] });
+          assert.equal(h.compactCalls.length, 0);
+
+          // Aborted by stopReason -> no turn_end compact even with toolResults
+          h.emit("turn_end", { outcome: "completed", message: { role: "assistant", stopReason: "aborted" }, toolResults: [{ ok: true }] });
+          assert.equal(h.compactCalls.length, 0);
+
+          // Full turn_end -> agent_end -> agent_settled sequence on a 2,050-message provider limit error at >= turnThreshold
+          const errorMsg = {
+            role: "assistant",
+            stopReason: "error",
+            errorMessage: "Conversation has 2050 messages; the maximum is 2048.",
+          };
+          h.emit("turn_end", { outcome: "error", message: errorMsg, toolResults: [{ ok: true }] });
+          assert.equal(h.compactCalls.length, 0);
+          h.emit("agent_end", { messages: [errorMsg] });
+          assert.equal(h.compactCalls.length, 0);
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 1);
+          h.compactCalls[0].onComplete();
+          assert.equal(h.sentMessages.length, 0);
+        }
+
+        // 5. turn_end with non-empty toolResults at emergency threshold compacts AND sends followUp onComplete
+        {
+          const h = createHarness();
+          const activeToolTurn = {
+            outcome: "completed",
+            message: { role: "assistant", stopReason: "toolUse" },
+            toolResults: [{ toolCallId: "t1", content: "ok" }],
+          };
+          h.setCount(19);
+          h.emit("turn_end", activeToolTurn);
+          assert.equal(h.compactCalls.length, 0);
+
+          h.setCount(20);
+          h.emit("turn_end", activeToolTurn);
+          assert.equal(h.compactCalls.length, 1);
+          assert.equal(h.sentMessages.length, 0);
+          h.compactCalls[0].onComplete();
+          assert.equal(h.sentMessages.length, 1);
+          assert.deepEqual(h.sentMessages[0].options, { deliverAs: "followUp" });
+          assert.match(h.sentMessages[0].message, /auto-compacted/i);
+        }
+
+        // 6. Re-entrancy guard, same-leaf dedup, and session_tree / session_start / session_shutdown resets
+        {
+          const h = createHarness();
+          h.setCount(25);
+          h.setLeaf("leaf-a");
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 1);
+
+          // While compacting, even a different leaf and active tool turn is blocked
+          h.setLeaf("leaf-b");
+          h.emit("turn_end", {
+            outcome: "completed",
+            message: { role: "assistant", stopReason: "toolUse" },
+            toolResults: [{ toolCallId: "t1" }],
+          });
+          assert.equal(h.compactCalls.length, 1);
+
+          // Complete compaction, return to leaf-a: same-leaf dedup prevents infinite loop
+          h.compactCalls[0].onComplete();
+          h.setLeaf("leaf-a");
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 1);
+
+          // session_tree resets leaf dedup
+          h.emit("session_tree", {});
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 2);
+          h.compactCalls[1].onComplete();
+
+          // Blocked again on leaf-a until session_start resets state
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 2);
+          h.emit("session_start", {});
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 3);
+          h.compactCalls[2].onComplete();
+
+          // session_shutdown clears pendingMessageLimitError as well
+          h.setCount(4);
+          h.setLeaf("leaf-c");
+          h.emit("agent_end", {
+            messages: [
+              {
+                role: "assistant",
+                stopReason: "error",
+                errorMessage: "Conversation has 2050 messages; the maximum is 2048.",
+              },
+            ],
+          });
+          h.emit("session_shutdown", {});
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 3);
+        }
+
+        // 7. onError clears compacting so a later turn with a new leaf can compact again
+        {
+          const h = createHarness();
+          h.setCount(15);
+          h.setLeaf("leaf-err-1");
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 1);
+
+          h.compactCalls[0].onError(new Error("transient failure"));
+          assert.equal(h.notices.at(-1)?.level, "warning");
+          assert.match(h.notices.at(-1)?.message ?? "", /transient failure/);
+
+          // Same leaf still deduped after error
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 1);
+
+          // New leaf compacts again
+          h.setLeaf("leaf-err-2");
+          h.emit("agent_settled", { aborted: false });
+          assert.equal(h.compactCalls.length, 2);
+        }
+        """,
+        env={
+            "CFW_PI_COMPACT_MESSAGES": "10",
+            "CFW_PI_COMPACT_EMERGENCY_MESSAGES": "20",
+        },
+    )
