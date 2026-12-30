@@ -48,10 +48,39 @@ Use `cfw status` from another shell to read the latest written checkpoint
 its own conversation history. When switching harnesses, the manager checks
 the shared checkpoint against the working tree.
 
-The checkpoint stays a short handoff: the active objective, any blockers, the next action, and paths to related files. Approved choices live in `.coding/decisions/`. Living facts, evidence summaries, and audit verdicts live in `.coding/records/` as slug-named Markdown files that the manager updates in place. The establish date and updated date stay inside each record. When a session starts or resumes, the manager reads every gitignored path and cleans it. `.coding/` is organized into that layout. Useful files stay, including caches such as `__pycache__/`, `.pytest_cache/`, `*.egg-info/`, and `.venv/`. Files that might still be useful move to `.tmp/archive/`, and only absolutely useless files are deleted.
+The checkpoint stays a short handoff: the active objective, any blockers, the next action, and paths to related files. Approved choices live in `.coding/decisions/`. Living facts, evidence summaries, and audit verdicts live in `.coding/records/` as slug-named Markdown files that the manager updates in place. Each record includes its original establishment date and latest update date.
+
+When a session starts or resumes, the manager reads every gitignored path and cleans it. `.coding/` is organized into that layout. Useful files stay, including caches such as `__pycache__/`, `.pytest_cache/`, `*.egg-info/`, and `.venv/`. Files that might still be useful move to `.tmp/archive/`, and only absolutely useless files are deleted.
 
 The manager plans the work and gives each specialist its role instructions
 and relevant history. When the harness isolates a worker, the manager includes
 the requirements, decisions and prior attempts it needs in the assignment.
 The manager selects the model and reasoning effort for each task using the
 controls the harness exposes. Test independently audits the final changes.
+
+## Writing records
+
+Update the existing file under `.coding/records/`. Keep the title and dates
+above a two-column Markdown table. Use one row per independently checkable
+fact, including assignments, affected paths, outcomes and audit limits.
+Preserve earlier results when a repair or rollback changes the outcome.
+
+Start each row with **Verified** for a check performed now, **Historical**
+for a prior observation, or **Unverified** when confirmation is missing.
+Include the revision, environment and inputs needed to repeat the check.
+Give the command or numbered manual steps and the observed result. Separate
+expected results from observations. Name missing artifacts or prerequisites
+and never invent evidence. Keep secrets and transcripts out of records.
+Summarize raw output stored under `.tmp/` so cleanup cannot erase the finding.
+
+Example from the repository root with Git and commit `a163127` available
+
+### Pi auto-compaction
+
+Established 2026-12-27 · Updated 2026-12-29
+
+| Record content | Evidence |
+| --- | --- |
+| **Verified** — Pi loads the extension on launch and resume. | Run `git show a163127:src/coding_framework/adapters/pi.py`. Lines 33 and 37 pass `-e` and the extension path before the session argument. |
+| **Historical** — The Linux test suite passed at `a163127`. | In a disposable checkout outside another Git tree with uv and Node available, run `uv run pytest -rs`. The original audit reported 66 passed and one Windows-only skip. |
+| **Unverified** — Live compaction with a model provider. | The audit used simulated events. No live provider response was captured. |
